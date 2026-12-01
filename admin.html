@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogiPagos | Panel de Administración</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra Superior -->
+  <header class="bg-[#0d1d36] border-b border-[#1e3a6e] sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-yellow-400 flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-bold tracking-tight text-white leading-none">Logi<span class="text-yellow-400">Pagos</span></h1>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-yellow-400 text-slate-950">Admin</span>
+          </div>
+          <p class="text-xs text-blue-200 mt-0.5">Gestión de Usuarios y Control del Sistema</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <a href="index.html" class="tab-inactive px-3 py-2 rounded-lg text-xs sm:text-sm border border-[#234580] hover:border-yellow-400/60 text-white transition flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-yellow-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+          Panel Operativo
+        </a>
+        <button onclick="cerrarSesion()" class="tab-inactive px-3 py-2 rounded-lg text-xs sm:text-sm border border-[#234580] hover:border-yellow-400/60 text-yellow-300 transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          Salir
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-[#091324] text-white px-4 py-3 rounded-xl shadow-xl border border-yellow-400/70 text-sm flex items-center gap-3">
+    <span id="toast-icon" class="w-2.5 h-2.5 rounded-full bg-yellow-400 shrink-0"></span>
+    <span id="toast-msg"></span>
+  </div>
+
+  <main class="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+
+    <!-- ==================== 1. INTERRUPTOR GENERAL DEL SISTEMA ==================== -->
+    <section class="card p-6 border-t-4 border-t-yellow-400 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="text-lg font-bold text-white">Estado General del Sistema</h2>
+          <span id="badge-estado-sistema" class="text-xs font-bold px-3 py-1 rounded-full badge-pagado">
+            SISTEMA ENCENDIDO
+          </span>
+        </div>
+        <p id="desc-estado-sistema" class="text-xs text-blue-200 max-w-2xl">
+          El sistema se encuentra operativo. Todos los usuarios habilitados pueden iniciar sesión, registrar gastos y gestionar comprobantes.
+        </p>
+      </div>
+
+      <div class="shrink-0">
+        <button
+          type="button"
+          id="btn-toggle-sistema"
+          onclick="alternarEstadoSistema()"
+          class="bg-red-600 hover:bg-red-500 text-white font-bold text-xs sm:text-sm px-5 py-2.5 rounded-lg transition shadow flex items-center gap-2"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.636 5.636a9 9 0 1012.728 0M12 3v9" />
+          </svg>
+          <span id="txt-btn-sistema">Apagar Sistema</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 2. CREAR USUARIOS Y LISTADO INDIVIDUAL ==================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- Formulario Crear Usuario -->
+      <section class="card p-5 lg:col-span-4 space-y-4 border-t-4 border-t-yellow-400 self-start">
+        <div>
+          <h3 class="font-bold text-white">Crear Nuevo Usuario</h3>
+          <p class="text-xs text-blue-200">Asigne credenciales individuales de acceso</p>
+        </div>
+
+        <form id="form-crear-usuario" onsubmit="crearUsuario(event)" class="space-y-3 bg-[#0b172a] p-4 rounded-lg border border-[#1e3a6e]">
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1">Nombre Completo *</label>
+            <input type="text" id="usr-nombre" required placeholder="Ej. Ana María Torres" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1">Usuario (Login) *</label>
+            <input type="text" id="usr-username" required placeholder="Ej. atorres" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1">Contraseña *</label>
+            <input type="password" id="usr-password" required minlength="4" placeholder="Mínimo 4 caracteres" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1">Rol de Acceso *</label>
+            <select id="usr-rol" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              <option value="operador">Operador (Registro y Control)</option>
+              <option value="admin">Administrador (Acceso Total)</option>
+            </select>
+          </div>
+
+          <button type="submit" id="btn-crear-usuario" class="w-full bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-bold text-xs py-2.5 rounded-lg transition shadow">
+            + Crear Usuario
+          </button>
+        </form>
+      </section>
+
+      <!-- Tabla de Usuarios (Borrar uno por uno) -->
+      <section class="card overflow-hidden lg:col-span-8 border-t-4 border-t-yellow-400">
+        <div class="px-5 py-4 border-b border-[#1e3a6e] flex items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-white">Usuarios Registrados</h3>
+            <p class="text-xs text-blue-200">Active, suspenda o elimine usuarios individualmente</p>
+          </div>
+          <span id="contador-usuarios" class="text-xs font-bold px-2.5 py-1 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">
+            0 usuarios
+          </span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-[#0b172a] text-yellow-300 text-xs uppercase border-b border-[#1e3a6e]">
+              <tr>
+                <th class="px-4 py-3">Usuario</th>
+                <th class="px-4 py-3">Nombre</th>
+                <th class="px-4 py-3">Rol</th>
+                <th class="px-4 py-3">Estado</th>
+                <th class="px-4 py-3 text-right">Acciones Individuales</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-usuarios" class="divide-y divide-[#1e3a6e] text-white"></tbody>
+          </table>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    let usuariosLista = [
+      { id: 1, username: 'coordinacion1', nombre_completo: 'Coordinación Logística', rol: 'operador', activo: true, creado_en: '2026-11-22 09:00' }
+    ];
+    let sistemaActivo = true;
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      await cargarPanelAdmin();
+    });
+
+    function showToast(msg, tipo = 'info') {
+      const toast = document.getElementById('toast');
+      const icon = document.getElementById('toast-icon');
+      document.getElementById('toast-msg').textContent = msg;
+      icon.className = `w-2.5 h-2.5 rounded-full shrink-0 ${tipo === 'error' ? 'bg-amber-400' : 'bg-yellow-400'}`;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 4200);
+    }
+
+    async function cargarPanelAdmin() {
+      try {
+        const res = await fetch('/api/admin');
+        if (res.status === 401 || res.status === 403) {
+          window.location.href = '/login.html';
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          usuariosLista = data.usuarios || [];
+          sistemaActivo = data.sistemaActivo !== false;
+        }
+      } catch (_) {
+        // Respaldo local en vista previa sin servidor
+      }
+
+      renderEstadoSistema();
+      renderTablaUsuarios();
+    }
+
+    function renderEstadoSistema() {
+      const badge = document.getElementById('badge-estado-sistema');
+      const desc = document.getElementById('desc-estado-sistema');
+      const btn = document.getElementById('btn-toggle-sistema');
+      const txtBtn = document.getElementById('txt-btn-sistema');
+
+      if (sistemaActivo) {
+        badge.textContent = 'SISTEMA ENCENDIDO';
+        badge.className = 'text-xs font-bold px-3 py-1 rounded-full badge-pagado';
+        desc.textContent = 'El sistema se encuentra operativo. Todos los usuarios habilitados pueden iniciar sesión, registrar gastos y gestionar comprobantes.';
+        btn.className = 'bg-red-600 hover:bg-red-500 text-white font-bold text-xs sm:text-sm px-5 py-2.5 rounded-lg transition shadow flex items-center gap-2';
+        txtBtn.textContent = 'Apagar Sistema';
+      } else {
+        badge.textContent = 'SISTEMA APAGADO';
+        badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-400/50';
+        desc.textContent = 'El sistema está APAGADO. Ningún operador puede ingresar ni realizar operaciones hasta que vuelva a encenderlo.';
+        btn.className = 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-5 py-2.5 rounded-lg transition shadow flex items-center gap-2';
+        txtBtn.textContent = 'Encender Sistema';
+      }
+    }
+
+    async function alternarEstadoSistema() {
+      const nuevoEstado = !sistemaActivo;
+      const confirmacion = nuevoEstado
+        ? '¿Desea ENCENDER el sistema y habilitar nuevamente el acceso a los operadores?'
+        : '¿Seguro que desea APAGAR el sistema? Todos los operadores quedarán bloqueados inmediatamente.';
+
+      if (!confirm(confirmacion)) return;
+
+      try {
+        const res = await fetch('/api/admin', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accion: 'estado_sistema', sistemaActivo: nuevoEstado })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          sistemaActivo = data.sistemaActivo;
+        } else if (res.status === 401 || res.status === 403) {
+          window.location.href = '/login.html';
+          return;
+        } else {
+          const err = await res.json();
+          throw new Error(err.error || 'No se pudo cambiar el estado del sistema.');
+        }
+      } catch (err) {
+        if (err.message && err.message !== 'Failed to fetch') {
+          showToast(err.message, 'error');
+          return;
+        }
+        sistemaActivo = nuevoEstado;
+      }
+
+      renderEstadoSistema();
+      showToast(sistemaActivo ? 'Sistema encendido y operativo.' : 'Sistema apagado correctamente.', sistemaActivo ? 'info' : 'error');
+    }
+
+    async function crearUsuario(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btn-crear-usuario');
+      btn.disabled = true;
+      btn.textContent = 'Creando...';
+
+      const nombreCompleto = document.getElementById('usr-nombre').value.trim();
+      const username = document.getElementById('usr-username').value.trim().toLowerCase();
+      const password = document.getElementById('usr-password').value;
+      const rol = document.getElementById('usr-rol').value;
+
+      try {
+        let creado = null;
+        try {
+          const res = await fetch('/api/admin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nombreCompleto, username, password, rol })
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            creado = data.usuario;
+          } else {
+            const err = await res.json();
+            throw new Error(err.error || 'No se pudo crear el usuario.');
+          }
+        } catch (apiErr) {
+          if (apiErr.message && apiErr.message !== 'Failed to fetch') {
+            throw apiErr;
+          }
+          creado = {
+            id: Date.now(),
+            username,
+            nombre_completo: nombreCompleto,
+            rol,
+            activo: true,
+            creado_en: new Date().toISOString().slice(0, 16).replace('T', ' ')
+          };
+        }
+
+        usuariosLista.push(creado);
+        e.target.reset();
+        renderTablaUsuarios();
+        showToast(`Usuario "${creado.username}" creado correctamente.`);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '+ Crear Usuario';
+      }
+    }
+
+    async function alternarUsuario(id, estadoActual) {
+      const nuevoEstado = !estadoActual;
+      try {
+        const res = await fetch('/api/admin', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accion: 'estado_usuario', id, activo: nuevoEstado })
+        });
+        if (!res.ok && res.status !== 404) {
+          const err = await res.json();
+          throw new Error(err.error || 'Error al actualizar usuario.');
+        }
+      } catch (err) {
+        if (err.message && err.message !== 'Failed to fetch') {
+          showToast(err.message, 'error');
+          return;
+        }
+      }
+
+      const u = usuariosLista.find(x => x.id === id);
+      if (u) u.activo = nuevoEstado;
+      renderTablaUsuarios();
+      showToast(`Usuario ${nuevoEstado ? 'activado' : 'suspendido'}.`);
+    }
+
+    async function borrarUsuario(id, username) {
+      if (!confirm(`¿Eliminar permanentemente al usuario "${username}"?`)) return;
+
+      try {
+        const res = await fetch(`/api/admin?id=${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || 'No se pudo eliminar el usuario.');
+        }
+      } catch (err) {
+        if (err.message && err.message !== 'Failed to fetch') {
+          showToast(err.message, 'error');
+          return;
+        }
+      }
+
+      usuariosLista = usuariosLista.filter(u => u.id !== id);
+      renderTablaUsuarios();
+      showToast(`Usuario "${username}" eliminado.`);
+    }
+
+    function renderTablaUsuarios() {
+      document.getElementById('contador-usuarios').textContent = `${usuariosLista.length} usuarios`;
+      const tbody = document.getElementById('tabla-usuarios');
+
+      if (usuariosLista.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="5" class="px-4 py-8 text-center text-xs text-blue-200">
+              No hay usuarios individuales registrados. Use el formulario de la izquierda para crear el primero.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = usuariosLista.map(u => `
+        <tr class="hover:bg-[#172e54]/50">
+          <td class="px-4 py-3 font-bold text-yellow-300">${u.username}</td>
+          <td class="px-4 py-3">
+            <p class="font-medium text-white">${u.nombre_completo}</p>
+            <p class="text-[11px] text-blue-200">Creado: ${u.creado_en || '-'}</p>
+          </td>
+          <td class="px-4 py-3">
+            <span class="text-xs font-semibold px-2 py-0.5 rounded ${u.rol === 'admin' ? 'bg-yellow-400/20 text-yellow-300 border border-yellow-400/40' : 'bg-[#0b172a] text-blue-100 border border-[#234580]'}">
+              ${u.rol === 'admin' ? 'Administrador' : 'Operador'}
+            </span>
+          </td>
+          <td class="px-4 py-3">
+            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${u.activo ? 'badge-pagado' : 'badge-pendiente'}">
+              ${u.activo ? 'Activo' : 'Suspendido'}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+            <button
+              type="button"
+              onclick="alternarUsuario(${u.id}, ${u.activo})"
+              class="text-xs font-semibold px-2.5 py-1 rounded border border-[#234580] bg-[#0b172a] hover:border-yellow-400 text-blue-100 hover:text-yellow-300 transition"
+            >
+              ${u.activo ? 'Suspender' : 'Activar'}
+            </button>
+            <button
+              type="button"
+              onclick="borrarUsuario(${u.id}, '${u.username}')"
+              class="text-xs font-bold px-2.5 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition"
+            >
+              Borrar
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function cerrarSesion() {
+      try {
+        await fetch('/api/auth', { method: 'DELETE' });
+      } catch (_) {}
+      window.location.href = '/login.html';
+    }
+  </script>
+</body>
+</html>
