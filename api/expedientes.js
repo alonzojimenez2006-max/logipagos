@@ -8,6 +8,29 @@ function formatearFechaHora(date = new Date()) {
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
+async function obtenerTasaParaFecha(sql, fechaAsignacion, tasaEnviada) {
+  const numEnviada = Number(tasaEnviada);
+  if (Number.isFinite(numEnviada) && numEnviada > 0) {
+    return numEnviada;
+  }
+  const [tasaDia] = await sql`
+    SELECT tasa::float AS tasa
+    FROM tasas_cambio
+    WHERE fecha <= ${fechaAsignacion}
+    ORDER BY fecha DESC
+    LIMIT 1
+  `;
+  if (tasaDia) return Number(tasaDia.tasa);
+
+  const [tasaUltima] = await sql`
+    SELECT tasa::float AS tasa
+    FROM tasas_cambio
+    ORDER BY fecha DESC
+    LIMIT 1
+  `;
+  return tasaUltima ? Number(tasaUltima.tasa) : 0;
+}
+
 export default async function handler(req, res) {
   if (!process.env.DATABASE_URL) {
     return res.status(500).json({ error: 'Falta configurar la variable DATABASE_URL.' });
@@ -31,6 +54,7 @@ export default async function handler(req, res) {
             e.lugar,
             e.comprobante_nombre,
             e.comprobante_url,
+            COALESCE(e.tasa_dolar, 0)::float AS tasa_dolar,
             f.nombre AS facilitador,
             f.telefono AS telefono_facilitador,
             a.nombre AS accion,
@@ -122,6 +146,7 @@ export default async function handler(req, res) {
           accion: e.accion,
           cliente: e.cliente,
           lugar: e.lugar,
+          tasaDolar: Number(e.tasa_dolar) || 0,
           comprobanteNombre: e.comprobante_nombre || '',
           comprobanteUrl: e.comprobante_url || null,
           segmentos: {
@@ -145,6 +170,7 @@ export default async function handler(req, res) {
         accion,
         cliente,
         lugar,
+        tasaDolar,
         comprobanteNombre = '',
         comprobanteUrl = '',
         segmentos = {}
@@ -176,16 +202,17 @@ export default async function handler(req, res) {
         }
       }
 
+      const tasaFijada = await obtenerTasaParaFecha(sql, fechaAsignacion, tasaDolar);
       const [{ next_num }] = await sql`SELECT COALESCE(MAX(id), 0) + 1001 AS next_num FROM expedientes`;
       const codigo = `EXP-${next_num}`;
 
       const [expInsertado] = await sql`
         INSERT INTO expedientes (
-          codigo, fecha_asignacion, facilitador_id, accion_id, cliente_id, lugar, comprobante_nombre, comprobante_url
+          codigo, fecha_asignacion, facilitador_id, accion_id, cliente_id, lugar, tasa_dolar, comprobante_nombre, comprobante_url
         )
         VALUES (
           ${codigo}, ${fechaAsignacion}, ${facRow.id}, ${accRow.id}, ${cliRow.id}, ${lugar.trim()},
-          ${comprobanteNombre}, ${comprobanteUrl || ''}
+          ${tasaFijada}, ${comprobanteNombre}, ${comprobanteUrl || ''}
         )
         RETURNING id
       `;
@@ -234,7 +261,8 @@ export default async function handler(req, res) {
         `;
       }
 
-      const accionLog = `Registro creado (${codigo} | Lugar: ${lugar.trim()}${comprobanteNombre ? ' | Con comprobante único' : ''}) — ${accRow.nombre}`;
+      const tasaTxt = tasaFijada > 0 ? ` | Tasa: Bs ${tasaFijada.toFixed(2)}` : '';
+      const accionLog = `Registro creado (${codigo} | Lugar: ${lugar.trim()}${tasaTxt}${comprobanteNombre ? ' | Con comprobante único' : ''}) — ${accRow.nombre}`;
       await sql`
         INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
         VALUES (${facRow.nombre}, ${cliRow.nombre}, 'Operación', ${accionLog}, ${montoTotal})
@@ -250,6 +278,7 @@ export default async function handler(req, res) {
           accion: accRow.nombre,
           cliente: cliRow.nombre,
           lugar: lugar.trim(),
+          tasaDolar: tasaFijada,
           comprobanteNombre,
           comprobanteUrl: comprobanteUrl || null,
           segmentos
@@ -259,6 +288,158 @@ export default async function handler(req, res) {
           facilitador: facRow.nombre,
           cliente: cliRow.nombre,
           segmento: 'Operación',
+          accion: accionLog,
+          monto: montoTotal
+        }
+      });
+    }
+
+    // ==================== EDITAR EXPEDIENTE COMPLETO ====================
+    if (req.method === 'PUT') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const {
+        codigo,
+        fechaAsignacion,
+        facilitador,
+        accion,
+        cliente,
+        lugar,
+        tasaDolar,
+        comprobanteNombre,
+        comprobanteUrl,
+        segmentos = {}
+      } = body;
+
+      if (!codigo || !fechaAsignacion || !facilitador || !accion || !cliente || !lugar) {
+        return res.status(400).json({ error: 'Complete todos los campos obligatorios para editar el expediente.' });
+      }
+
+      const [expActual] = await sql`
+        SELECT id, codigo, tasa_dolar::float AS tasa_dolar, comprobante_nombre, comprobante_url
+        FROM expedientes
+        WHERE codigo = ${codigo}
+        LIMIT 1
+      `;
+
+      if (!expActual) {
+        return res.status(404).json({ error: `Expediente ${codigo} no encontrado.` });
+      }
+
+      const [facRow] = await sql`SELECT id, nombre, telefono FROM facilitadores WHERE nombre = ${facilitador} LIMIT 1`;
+      const [accRow] = await sql`SELECT id, nombre FROM acciones_formacion WHERE nombre = ${accion} LIMIT 1`;
+      const [cliRow] = await sql`SELECT id, nombre FROM clientes WHERE nombre = ${cliente} LIMIT 1`;
+
+      if (!facRow || !accRow || !cliRow) {
+        return res.status(400).json({ error: 'El facilitador, cliente o acción de formación no existe en PostgreSQL.' });
+      }
+
+      const finalCompNombre = comprobanteNombre !== undefined ? comprobanteNombre : expActual.comprobante_nombre;
+      const finalCompUrl = comprobanteUrl !== undefined ? comprobanteUrl : expActual.comprobante_url;
+      const tieneComprobante = Boolean(finalCompUrl && finalCompNombre);
+
+      for (const key of SEGMENTOS_VALIDOS) {
+        const seg = segmentos[key];
+        if (seg && seg.activo) {
+          const est = seg.estatus || 'Pendiente';
+          if (!ESTATUS_VALIDOS.has(est)) {
+            return res.status(400).json({ error: `Estatus no válido en ${key}.` });
+          }
+          if (est !== 'Pendiente' && !tieneComprobante) {
+            return res.status(400).json({ error: 'Bloqueado en servidor: No se permite asignar estatus distinto a Pendiente sin Comprobante Único.' });
+          }
+        }
+      }
+
+      // Conserva la tasa original del expediente salvo que se haya especificado una nueva explícitamente
+      const numTasa = Number(tasaDolar);
+      const tasaFinal = (Number.isFinite(numTasa) && numTasa > 0) ? numTasa : Number(expActual.tasa_dolar || 0);
+
+      await sql`
+        UPDATE expedientes
+        SET
+          fecha_asignacion = ${fechaAsignacion},
+          facilitador_id = ${facRow.id},
+          accion_id = ${accRow.id},
+          cliente_id = ${cliRow.id},
+          lugar = ${lugar.trim()},
+          tasa_dolar = ${tasaFinal},
+          comprobante_nombre = ${finalCompNombre || ''},
+          comprobante_url = ${finalCompUrl || ''}
+        WHERE id = ${expActual.id}
+      `;
+
+      await sql`DELETE FROM expediente_segmentos WHERE expediente_id = ${expActual.id}`;
+
+      let montoTotal = 0;
+
+      if (segmentos.traslado?.activo) {
+        const t = segmentos.traslado;
+        const costo = Number(t.costo) || 0;
+        montoTotal += costo;
+        await sql`
+          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, chofer, fecha_inicio, fecha_fin, costo, estatus)
+          VALUES (${expActual.id}, 'traslado', ${t.detalle || ''}, ${t.chofer || ''}, ${t.fechaInicio || null}, ${t.fechaFin || null}, ${costo}, ${t.estatus || 'Pendiente'})
+        `;
+      }
+
+      if (segmentos.hospedaje?.activo) {
+        const h = segmentos.hospedaje;
+        const costo = Number(h.costo) || 0;
+        montoTotal += costo;
+        await sql`
+          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, fecha_inicio, fecha_fin, costo, estatus)
+          VALUES (${expActual.id}, 'hospedaje', ${h.detalle || ''}, ${h.fechaInicio || null}, ${h.fechaFin || null}, ${costo}, ${h.estatus || 'Pendiente'})
+        `;
+      }
+
+      if (segmentos.viaticos?.activo) {
+        const v = segmentos.viaticos;
+        const costo = Number(v.costo) || 0;
+        montoTotal += costo;
+        const extraJson = JSON.stringify({ items: Array.isArray(v.items) ? v.items : [] });
+        await sql`
+          INSERT INTO expediente_segmentos (expediente_id, tipo, fecha_inicio, fecha_fin, datos_extra, costo, estatus)
+          VALUES (${expActual.id}, 'viaticos', ${v.fechaInicio || null}, ${v.fechaFin || null}, ${extraJson}::jsonb, ${costo}, ${v.estatus || 'Pendiente'})
+        `;
+      }
+
+      if (segmentos.alimentacion?.activo) {
+        const a = segmentos.alimentacion;
+        const costo = Number(a.costo) || 0;
+        montoTotal += costo;
+        const extraJson = JSON.stringify({ dias: Array.isArray(a.dias) ? a.dias : [] });
+        await sql`
+          INSERT INTO expediente_segmentos (expediente_id, tipo, datos_extra, costo, estatus)
+          VALUES (${expActual.id}, 'alimentacion', ${extraJson}::jsonb, ${costo}, ${a.estatus || 'Pendiente'})
+        `;
+      }
+
+      const accionLog = `Expediente editado (${codigo} | Lugar: ${lugar.trim()}) — ${accRow.nombre}`;
+      await sql`
+        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
+        VALUES (${facRow.nombre}, ${cliRow.nombre}, 'Edición', ${accionLog}, ${montoTotal})
+      `;
+
+      return res.status(200).json({
+        expediente: {
+          db_id: expActual.id,
+          id: codigo,
+          fechaAsignacion,
+          facilitador: facRow.nombre,
+          telefonoFacilitador: facRow.telefono || '',
+          accion: accRow.nombre,
+          cliente: cliRow.nombre,
+          lugar: lugar.trim(),
+          tasaDolar: tasaFinal,
+          comprobanteNombre: finalCompNombre || '',
+          comprobanteUrl: finalCompUrl || null,
+          segmentos
+        },
+        movimiento: {
+          fecha: formatearFechaHora(),
+          facilitador: facRow.nombre,
+          cliente: cliRow.nombre,
+          segmento: 'Edición',
           accion: accionLog,
           monto: montoTotal
         }
@@ -386,7 +567,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Operación PATCH no reconocida.' });
     }
 
-    res.setHeader('Allow', ['GET', 'POST', 'PATCH']);
+    res.setHeader('Allow', ['GET', 'POST', 'PUT', 'PATCH']);
     return res.status(405).json({ error: `Método ${req.method} no permitido.` });
   } catch (error) {
     console.error('Error en /api/expedientes:', error);
