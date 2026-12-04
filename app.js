@@ -1,15 +1,24 @@
 // ============================================================================
-// LogiPagos | Lógica de Interfaz Modular (Producción Completa - Fase 4)
+// LogiPagos | Lógica de Interfaz Modular (Producción Completa - Guardia Estricta)
 // ============================================================================
 
 const API_ENDPOINTS = {
   auth: '/api/auth',
   catalogos: '/api/catalogos',
   expedientes: '/api/expedientes',
-  upload: '/api/upload'
+  upload: '/api/upload',
+  tasas: '/api/tasas'
 };
 
 let usuarioActual = null;
+let tasasHistorial = [];
+let tasaVigente = null;
+let expedienteEditandoId = null;
+
+function formatearBs(montoBs) {
+  const val = Number(montoBs) || 0;
+  return 'Bs ' + val.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 
 // Catálogos iniciales (se sincronizan con Neon PostgreSQL vía /api/catalogos)
 let facilitadoresCatalogo = [
@@ -33,161 +42,60 @@ let accionesCatalogo = [
   { id: 'ACC-04', nombre: 'Operaciones Seguras con Montacargas', duracion: '20 horas' }
 ];
 
-// Expedientes iniciales (se sincronizan con Neon PostgreSQL vía /api/expedientes)
-let expedientes = [
-  {
-    id: 'EXP-1001',
-    fechaAsignacion: '2026-11-22',
-    facilitador: 'Ing. Carlos Mendoza',
-    telefonoFacilitador: '0414-8421590',
-    accion: 'Certificación en Seguridad de Taladros',
-    cliente: 'Weatherford',
-    lugar: 'Anaco, Anzoátegui',
-    comprobanteNombre: 'soporte_operacion_EXP1001.pdf',
-    comprobanteUrl: null,
-    segmentos: {
-      traslado: {
-        activo: true,
-        detalle: 'El Tigre → Anaco',
-        chofer: 'Sr. José Gregorio Pérez',
-        fechaInicio: '2026-11-22',
-        fechaFin: '2026-11-24',
-        costo: 85.00,
-        estatus: 'Pagado'
-      },
-      hospedaje: {
-        activo: true,
-        detalle: 'Hotel Punta Palma',
-        fechaInicio: '2026-11-22',
-        fechaFin: '2026-11-24',
-        costo: 160.00,
-        estatus: 'En Proceso'
-      },
-      viaticos: {
-        activo: true,
-        fechaInicio: '2026-11-22',
-        fechaFin: '2026-11-24',
-        items: [
-          { concepto: 'Peajes y estacionamiento', costo: 15.00 },
-          { concepto: 'Material impreso de campo', costo: 25.00 }
-        ],
-        costo: 40.00,
-        estatus: 'Pendiente'
-      },
-      alimentacion: {
-        activo: true,
-        dias: [
-          { fecha: '2026-11-22', desayuno: 10.00, almuerzo: 18.00, cena: 14.00 },
-          { fecha: '2026-11-23', desayuno: 10.00, almuerzo: 18.00, cena: 14.00 },
-          { fecha: '2026-11-24', desayuno: 10.00, almuerzo: 0.00, cena: 0.00 }
-        ],
-        costo: 94.00,
-        estatus: 'Pendiente'
-      }
-    }
-  },
-  {
-    id: 'EXP-1002',
-    fechaAsignacion: '2026-11-23',
-    facilitador: 'Lcda. Mariana Rojas',
-    telefonoFacilitador: '0424-9183402',
-    accion: 'Liderazgo y Supervisión de Cuadrillas',
-    cliente: 'ENI',
-    lugar: 'Macolla 7, San José de Guanipa',
-    comprobanteNombre: '',
-    comprobanteUrl: null,
-    segmentos: {
-      traslado: {
-        activo: true,
-        detalle: 'Maturín → San José de Guanipa',
-        chofer: 'Sr. Rafael Antonio Díaz',
-        fechaInicio: '2026-11-23',
-        fechaFin: '2026-11-23',
-        costo: 110.00,
-        estatus: 'Pendiente'
-      },
-      hospedaje: {
-        activo: false,
-        detalle: '',
-        fechaInicio: '',
-        fechaFin: '',
-        costo: 0,
-        estatus: 'Pendiente'
-      },
-      viaticos: {
-        activo: true,
-        fechaInicio: '2026-11-23',
-        fechaFin: '2026-11-23',
-        items: [{ concepto: 'Bono traslado interno', costo: 30.00 }],
-        costo: 30.00,
-        estatus: 'Pendiente'
-      },
-      alimentacion: {
-        activo: true,
-        dias: [
-          { fecha: '2026-11-23', desayuno: 12.00, almuerzo: 22.00, cena: 0.00 }
-        ],
-        costo: 34.00,
-        estatus: 'Pendiente'
-      }
-    }
-  }
-];
-
-let movimientos = [
-  { fecha: '2026-11-22 09:15', facilitador: 'Ing. Carlos Mendoza', cliente: 'Weatherford', segmento: 'Operación', accion: 'Creación de expediente EXP-1001 (Lugar: Anaco, Anzoátegui)', monto: 379.00 },
-  { fecha: '2026-11-22 10:05', facilitador: 'Ing. Carlos Mendoza', cliente: 'Weatherford', segmento: 'Operación', accion: 'Comprobante único adjuntado (soporte_operacion_EXP1001.pdf)', monto: 379.00 },
-  { fecha: '2026-11-22 11:40', facilitador: 'Ing. Carlos Mendoza', cliente: 'Weatherford', segmento: 'Traslado', accion: 'Cambio de estatus: Pendiente → Pagado', monto: 85.00 },
-  { fecha: '2026-11-23 14:30', facilitador: 'Lcda. Mariana Rojas', cliente: 'ENI', segmento: 'Operación', accion: 'Creación de expediente EXP-1002 (Lugar: Macolla 7, San José de Guanipa)', monto: 174.00 }
-];
+let expedientes = [];
+let movimientos = [];
 
 let ultimosExpedientesFiltrados = [];
 let expedientesDeseleccionados = new Set();
 let chartSegmentosInstance = null;
 let chartProporcionInstance = null;
 
-// ==================== AUTENTICACIÓN Y SEGURIDAD ====================
+// ==================== AUTENTICACIÓN Y SEGURIDAD ESTRICTA ====================
 async function verificarAutenticacion() {
   try {
-    const res = await fetch(API_ENDPOINTS.auth);
+    const res = await fetch(API_ENDPOINTS.auth, { cache: 'no-store' });
     if (res.status === 503) {
-      window.location.href = '/login.html?apagado=1';
+      window.location.replace('/login.html?apagado=1');
       return false;
     }
-    if (res.status === 401) {
-      window.location.href = '/login.html';
+    if (res.status === 500) {
+      window.location.replace('/login.html?error=config');
       return false;
     }
-    if (res.ok) {
-      const data = await res.json();
-      usuarioActual = data.user || null;
-      if (usuarioActual && (usuarioActual.rol === 'superadmin' || usuarioActual.rol === 'admin')) {
-        const navAdmin = document.getElementById('nav-admin');
-        if (navAdmin) navAdmin.classList.remove('hidden');
-      }
+    if (!res.ok) {
+      window.location.replace('/login.html');
+      return false;
     }
+
+    const data = await res.json();
+    usuarioActual = data.user || null;
+    if (usuarioActual && (usuarioActual.rol === 'superadmin' || usuarioActual.rol === 'admin')) {
+      const navAdmin = document.getElementById('nav-admin');
+      if (navAdmin) navAdmin.classList.remove('hidden');
+    }
+
+    document.body.classList.remove('hidden');
+    return true;
   } catch (_) {
-    // Permite vista previa local si se abre sin servidor antes de desplegar
-    const navAdmin = document.getElementById('nav-admin');
-    if (navAdmin) navAdmin.classList.remove('hidden');
+    window.location.replace('/login.html');
+    return false;
   }
-  return true;
 }
 
 async function cerrarSesion() {
   try {
     await fetch(API_ENDPOINTS.auth, { method: 'DELETE' });
   } catch (_) {}
-  window.location.href = '/login.html';
+  window.location.replace('/login.html');
 }
 
 function manejarRespuestaSeguridad(res) {
   if (res.status === 503) {
-    window.location.href = '/login.html?apagado=1';
+    window.location.replace('/login.html?apagado=1');
     return true;
   }
-  if (res.status === 401) {
-    window.location.href = '/login.html';
+  if (res.status === 401 || res.status === 403) {
+    window.location.replace('/login.html');
     return true;
   }
   return false;
@@ -212,7 +120,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 async function sincronizarDesdeServidor() {
   try {
-    const resCat = await fetch(API_ENDPOINTS.catalogos);
+    const resCat = await fetch(API_ENDPOINTS.catalogos, { cache: 'no-store' });
     if (manejarRespuestaSeguridad(resCat)) return;
     if (resCat.ok) {
       const dataCat = await resCat.json();
@@ -220,12 +128,10 @@ async function sincronizarDesdeServidor() {
       if (Array.isArray(dataCat.clientes)) clientesCatalogo = dataCat.clientes;
       if (Array.isArray(dataCat.acciones)) accionesCatalogo = dataCat.acciones;
     }
-  } catch (_) {
-    // Respaldo local automático en entorno sin servidor
-  }
+  } catch (_) {}
 
   try {
-    const resExp = await fetch(API_ENDPOINTS.expedientes);
+    const resExp = await fetch(API_ENDPOINTS.expedientes, { cache: 'no-store' });
     if (manejarRespuestaSeguridad(resExp)) return;
     if (resExp.ok) {
       const dataExp = await resExp.json();
@@ -233,8 +139,84 @@ async function sincronizarDesdeServidor() {
       if (Array.isArray(dataExp.movimientos)) movimientos = dataExp.movimientos;
       actualizarOpcionesAnio();
     }
-  } catch (_) {
-    // Respaldo local automático en entorno sin servidor
+  } catch (_) {}
+
+  try {
+    const resTasas = await fetch(API_ENDPOINTS.tasas, { cache: 'no-store' });
+    if (manejarRespuestaSeguridad(resTasas)) return;
+    if (resTasas.ok) {
+      const dataTasas = await resTasas.json();
+      tasasHistorial = Array.isArray(dataTasas.tasas) ? dataTasas.tasas : [];
+      tasaVigente = dataTasas.tasaActual || null;
+      actualizarUITasa();
+    }
+  } catch (_) {}
+}
+
+function actualizarUITasa() {
+  const badge = document.getElementById('badge-tasa-activa');
+  const inpRegTasa = document.getElementById('reg-tasa-dolar');
+  const inpTasaVal = document.getElementById('tasa-valor');
+
+  if (tasaVigente && tasaVigente.tasa > 0) {
+    if (badge) {
+      badge.textContent = `Vigente (${tasaVigente.fecha}): Bs ${Number(tasaVigente.tasa).toFixed(2)} / $`;
+    }
+    if (inpRegTasa && !expedienteEditandoId) {
+      inpRegTasa.value = Number(tasaVigente.tasa).toFixed(2);
+    }
+    if (inpTasaVal && !inpTasaVal.value) {
+      inpTasaVal.placeholder = Number(tasaVigente.tasa).toFixed(2);
+    }
+  } else if (badge) {
+    badge.textContent = 'Sin tasa registrada';
+  }
+}
+
+async function registrarTasaDiaria(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-guardar-tasa');
+  const fecha = document.getElementById('tasa-fecha').value;
+  const tasa = parseFloat(document.getElementById('tasa-valor').value);
+
+  if (!fecha || !tasa || tasa <= 0) {
+    showToast('Ingrese una fecha y una tasa válida mayor a 0.', 'error');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Guardando...';
+
+  try {
+    const res = await fetch(API_ENDPOINTS.tasas, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fecha, tasa })
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo guardar la tasa del día.');
+    }
+
+    const idx = tasasHistorial.findIndex(t => t.fecha === data.tasa.fecha);
+    if (idx >= 0) tasasHistorial[idx] = data.tasa;
+    else tasasHistorial.unshift(data.tasa);
+    tasasHistorial.sort((a, b) => b.fecha.localeCompare(a.fecha));
+    tasaVigente = tasasHistorial[0] || data.tasa;
+
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    document.getElementById('tasa-valor').value = '';
+    actualizarUITasa();
+    showToast(`Tasa para ${data.tasa.fecha} guardada: Bs ${Number(data.tasa.tasa).toFixed(2)} / $. Los registros anteriores conservan su tasa.`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Guardar Tasa';
   }
 }
 
@@ -242,6 +224,7 @@ function inicializarFechasPorDefecto() {
   const hoy = new Date().toISOString().split('T')[0];
   [
     'reg-fecha',
+    'tasa-fecha',
     'traslado-fecha-salida', 'traslado-fecha-llegada',
     'hospedaje-fecha-ingreso', 'hospedaje-fecha-egreso',
     'viaticos-fecha-inicio', 'viaticos-fecha-fin'
@@ -439,32 +422,21 @@ function switchTab(tab) {
   if (tab === 'movimientos') renderMovimientos();
 }
 
-// ==================== CATÁLOGOS (PERSISTENCIA API + RESPALDO LOCAL) ====================
-async function guardarEnCatalogoAPI(payload, onLocalFallback) {
-  try {
-    const res = await fetch(API_ENDPOINTS.catalogos, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+// ==================== CATÁLOGOS ====================
+async function guardarEnCatalogoAPI(payload) {
+  const res = await fetch(API_ENDPOINTS.catalogos, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
 
-    if (manejarRespuestaSeguridad(res)) return null;
+  if (manejarRespuestaSeguridad(res)) return null;
 
-    if (res.ok) {
-      return { modo: 'api', data: await res.json() };
-    }
-
-    if (res.status === 400) {
-      const errData = await res.json();
-      throw new Error(errData.error || 'Datos inválidos.');
-    }
-  } catch (err) {
-    if (err.message && err.message !== 'Failed to fetch' && !err.message.includes('NetworkError')) {
-      throw err;
-    }
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'No se pudo guardar en el catálogo.');
   }
-
-  return { modo: 'local', data: onLocalFallback() };
+  return data;
 }
 
 async function registrarFacilitador(e) {
@@ -479,32 +451,15 @@ async function registrarFacilitador(e) {
   const origen = document.getElementById('cat-fac-origen').value.trim();
 
   try {
-    const resultado = await guardarEnCatalogoAPI(
-      { tipo: 'facilitador', nombre, telefono, origen },
-      () => ({
-        item: { id: `FAC-${String(facilitadoresCatalogo.length + 1).padStart(2, '0')}`, nombre, telefono, origen },
-        movimiento: {
-          fecha: obtenerFechaHoraActual(),
-          facilitador: nombre,
-          cliente: 'Catálogo Maestro',
-          segmento: 'Facilitadores',
-          accion: `Facilitador registrado (Tel: ${telefono} — Origen: ${origen})`,
-          monto: 0
-        }
-      })
-    );
-    if (!resultado) return;
+    const data = await guardarEnCatalogoAPI({ tipo: 'facilitador', nombre, telefono, origen });
+    if (!data) return;
 
-    facilitadoresCatalogo.push(resultado.data.item);
-    movimientos.unshift(resultado.data.movimiento);
+    facilitadoresCatalogo.push(data.item);
+    movimientos.unshift(data.movimiento);
     e.target.reset();
     sincronizarSelectoresCatalogos();
     renderCatalogos();
-    showToast(
-      resultado.modo === 'api'
-        ? `Facilitador "${nombre}" guardado en PostgreSQL.`
-        : `Facilitador "${nombre}" registrado en memoria local.`
-    );
+    showToast(`Facilitador "${nombre}" guardado correctamente.`);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -524,32 +479,15 @@ async function registrarCliente(e) {
   const zona = document.getElementById('cat-cli-zona').value.trim();
 
   try {
-    const resultado = await guardarEnCatalogoAPI(
-      { tipo: 'cliente', nombre, zona },
-      () => ({
-        item: { id: `CLI-${String(clientesCatalogo.length + 1).padStart(2, '0')}`, nombre, zona },
-        movimiento: {
-          fecha: obtenerFechaHoraActual(),
-          facilitador: 'Sistema',
-          cliente: nombre,
-          segmento: 'Clientes',
-          accion: `Cliente registrado (${zona})`,
-          monto: 0
-        }
-      })
-    );
-    if (!resultado) return;
+    const data = await guardarEnCatalogoAPI({ tipo: 'cliente', nombre, zona });
+    if (!data) return;
 
-    clientesCatalogo.push(resultado.data.item);
-    movimientos.unshift(resultado.data.movimiento);
+    clientesCatalogo.push(data.item);
+    movimientos.unshift(data.movimiento);
     e.target.reset();
     sincronizarSelectoresCatalogos();
     renderCatalogos();
-    showToast(
-      resultado.modo === 'api'
-        ? `Cliente "${nombre}" guardado en PostgreSQL.`
-        : `Cliente "${nombre}" registrado en memoria local.`
-    );
+    showToast(`Cliente "${nombre}" guardado correctamente.`);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -569,32 +507,15 @@ async function registrarAccionFormacion(e) {
   const duracion = document.getElementById('cat-acc-duracion').value.trim();
 
   try {
-    const resultado = await guardarEnCatalogoAPI(
-      { tipo: 'accion', nombre, duracion },
-      () => ({
-        item: { id: `ACC-${String(accionesCatalogo.length + 1).padStart(2, '0')}`, nombre, duracion },
-        movimiento: {
-          fecha: obtenerFechaHoraActual(),
-          facilitador: 'Sistema',
-          cliente: 'Catálogo Maestro',
-          segmento: 'Formación',
-          accion: `Acción registrada: ${nombre} (${duracion})`,
-          monto: 0
-        }
-      })
-    );
-    if (!resultado) return;
+    const data = await guardarEnCatalogoAPI({ tipo: 'accion', nombre, duracion });
+    if (!data) return;
 
-    accionesCatalogo.push(resultado.data.item);
-    movimientos.unshift(resultado.data.movimiento);
+    accionesCatalogo.push(data.item);
+    movimientos.unshift(data.movimiento);
     e.target.reset();
     sincronizarSelectoresCatalogos();
     renderCatalogos();
-    showToast(
-      resultado.modo === 'api'
-        ? `Formación "${nombre}" guardada en PostgreSQL.`
-        : `Formación "${nombre}" registrada en memoria local.`
-    );
+    showToast(`Formación "${nombre}" guardada correctamente.`);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -637,40 +558,24 @@ function renderCatalogos() {
 
 // ==================== SUBIDA DE COMPROBANTE ÚNICO A VERCEL BLOB ====================
 async function subirArchivoComprobante(file) {
-  try {
-    const res = await fetch(`${API_ENDPOINTS.upload}?filename=${encodeURIComponent(file.name)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      body: file
-    });
+  const res = await fetch(`${API_ENDPOINTS.upload}?filename=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file
+  });
 
-    if (manejarRespuestaSeguridad(res)) {
-      throw new Error('Redirigiendo por sesión o estado del sistema.');
-    }
+  if (manejarRespuestaSeguridad(res)) {
+    throw new Error('Redirigiendo por sesión o estado del sistema.');
+  }
 
-    if (res.ok) {
-      const data = await res.json();
-      return {
-        modo: 'api',
-        comprobanteNombre: data.comprobanteNombre,
-        comprobanteUrl: data.comprobanteUrl
-      };
-    }
-
-    if (res.status === 400 || res.status === 413) {
-      const errData = await res.json();
-      throw new Error(errData.error || 'El archivo de comprobante no es válido.');
-    }
-  } catch (err) {
-    if (err.message && err.message !== 'Failed to fetch' && !err.message.includes('NetworkError')) {
-      throw err;
-    }
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'No se pudo subir el comprobante.');
   }
 
   return {
-    modo: 'local',
-    comprobanteNombre: file.name,
-    comprobanteUrl: URL.createObjectURL(file)
+    comprobanteNombre: data.comprobanteNombre,
+    comprobanteUrl: data.comprobanteUrl
   };
 }
 
@@ -714,7 +619,11 @@ function quitarArchivoOperacion() {
 function validarCambioEstatusForm(seg) {
   const fileInput = document.getElementById('reg-comprobante-file');
   const select = document.getElementById(`${seg}-estatus`);
-  if (select.value !== 'Pendiente' && (!fileInput.files || fileInput.files.length === 0)) {
+  const expEdit = expedienteEditandoId ? expedientes.find(e => e.id === expedienteEditandoId) : null;
+  const tienePrevio = Boolean(expEdit && expEdit.comprobanteUrl);
+  const tieneNuevo = Boolean(fileInput.files && fileInput.files.length > 0);
+
+  if (select.value !== 'Pendiente' && !tieneNuevo && !tienePrevio) {
     select.value = 'Pendiente';
     showToast('Bloqueado: Adjunte primero el Comprobante Único de la operación en Datos de la Asignación.', 'error');
   }
@@ -809,18 +718,120 @@ function obtenerFechaHoraActual() {
   return new Date().toISOString().slice(0, 16).replace('T', ' ');
 }
 
+function editarExpediente(expId) {
+  const exp = expedientes.find(e => e.id === expId);
+  if (!exp) return;
+
+  expedienteEditandoId = exp.id;
+  document.getElementById('edicion-codigo-label').textContent = exp.id;
+  document.getElementById('banner-edicion').classList.remove('hidden');
+  document.getElementById('btn-submit-registro').textContent = `Guardar Cambios (${exp.id})`;
+
+  document.getElementById('reg-fecha').value = exp.fechaAsignacion || '';
+  document.getElementById('reg-facilitador').value = exp.facilitador || '';
+  mostrarTelefonoFacilitador();
+  document.getElementById('reg-accion').value = exp.accion || '';
+  document.getElementById('reg-cliente').value = exp.cliente || '';
+  document.getElementById('reg-lugar').value = exp.lugar || '';
+  document.getElementById('reg-tasa-dolar').value = exp.tasaDolar > 0 ? Number(exp.tasaDolar).toFixed(2) : '';
+
+  const estadoEl = document.getElementById('reg-comprobante-estado');
+  const btnQuitar = document.getElementById('btn-quitar-comprobante');
+  document.getElementById('reg-comprobante-file').value = '';
+  if (exp.comprobanteNombre && exp.comprobanteUrl) {
+    estadoEl.textContent = `Soporte actual: "${exp.comprobanteNombre}" (suba otro solo si desea reemplazarlo).`;
+    estadoEl.className = 'text-[11px] text-emerald-300 font-medium mt-0.5';
+    btnQuitar.classList.add('hidden');
+  } else {
+    estadoEl.textContent = 'Sin comprobante adjunto — Todos los apartados permanecerán en "Pendiente".';
+    estadoEl.className = 'text-[11px] text-amber-300 mt-0.5';
+    btnQuitar.classList.add('hidden');
+  }
+
+  const s = exp.segmentos;
+
+  // Traslado
+  document.getElementById('chk-traslado').checked = Boolean(s.traslado?.activo);
+  toggleSegmentCard('traslado');
+  const partesRuta = (s.traslado?.detalle || '').split('→').map(x => x.trim());
+  document.getElementById('traslado-origen').value = partesRuta[0] || '';
+  document.getElementById('traslado-destino').value = partesRuta[1] || '';
+  document.getElementById('traslado-chofer').value = s.traslado?.chofer || '';
+  document.getElementById('traslado-fecha-salida').value = s.traslado?.fechaInicio || exp.fechaAsignacion;
+  document.getElementById('traslado-fecha-llegada').value = s.traslado?.fechaFin || exp.fechaAsignacion;
+  document.getElementById('traslado-costo').value = s.traslado?.activo ? s.traslado.costo : '';
+  document.getElementById('traslado-estatus').value = s.traslado?.estatus || 'Pendiente';
+
+  // Hospedaje
+  document.getElementById('chk-hospedaje').checked = Boolean(s.hospedaje?.activo);
+  toggleSegmentCard('hospedaje');
+  document.getElementById('hospedaje-lugar').value = s.hospedaje?.detalle || '';
+  document.getElementById('hospedaje-fecha-ingreso').value = s.hospedaje?.fechaInicio || exp.fechaAsignacion;
+  document.getElementById('hospedaje-fecha-egreso').value = s.hospedaje?.fechaFin || exp.fechaAsignacion;
+  document.getElementById('hospedaje-costo').value = s.hospedaje?.activo ? s.hospedaje.costo : '';
+  document.getElementById('hospedaje-estatus').value = s.hospedaje?.estatus || 'Pendiente';
+
+  // Viáticos
+  document.getElementById('chk-viaticos').checked = Boolean(s.viaticos?.activo);
+  toggleSegmentCard('viaticos');
+  document.getElementById('viaticos-fecha-inicio').value = s.viaticos?.fechaInicio || exp.fechaAsignacion;
+  document.getElementById('viaticos-fecha-fin').value = s.viaticos?.fechaFin || exp.fechaAsignacion;
+  document.getElementById('viaticos-lista').innerHTML = '';
+  if (s.viaticos?.activo && Array.isArray(s.viaticos.items) && s.viaticos.items.length > 0) {
+    s.viaticos.items.forEach(item => agregarFilaViatico(item.concepto, item.costo));
+  } else {
+    agregarFilaViatico();
+  }
+  document.getElementById('viaticos-estatus').value = s.viaticos?.estatus || 'Pendiente';
+
+  // Alimentación
+  document.getElementById('chk-alimentacion').checked = Boolean(s.alimentacion?.activo);
+  toggleSegmentCard('alimentacion');
+  document.getElementById('alimentacion-dias-lista').innerHTML = '';
+  if (s.alimentacion?.activo && Array.isArray(s.alimentacion.dias) && s.alimentacion.dias.length > 0) {
+    s.alimentacion.dias.forEach(d => agregarFilaAlimentacion(d.fecha, d.desayuno || '', d.almuerzo || '', d.cena || ''));
+  } else {
+    agregarFilaAlimentacion(exp.fechaAsignacion);
+  }
+  document.getElementById('alimentacion-estatus').value = s.alimentacion?.estatus || 'Pendiente';
+
+  actualizarTotalFormulario();
+  switchTab('registro');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function cancelarEdicion() {
+  expedienteEditandoId = null;
+  document.getElementById('banner-edicion').classList.add('hidden');
+  document.getElementById('btn-submit-registro').textContent = 'Guardar Registro Logístico';
+  document.getElementById('form-registro').reset();
+  quitarArchivoOperacion();
+  document.getElementById('reg-facilitador-tel').classList.add('hidden');
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
+    document.getElementById(`chk-${seg}`).checked = true;
+    document.getElementById(`card-${seg}`).style.display = 'block';
+  });
+  inicializarFechasPorDefecto();
+  actualizarUITasa();
+  document.getElementById('viaticos-lista').innerHTML = '';
+  agregarFilaViatico('Peajes / Movilidad local', '');
+  document.getElementById('alimentacion-dias-lista').innerHTML = '';
+  agregarFilaAlimentacion();
+  actualizarTotalFormulario();
+}
+
 async function guardarRegistro(e) {
   e.preventDefault();
-  const submitBtn = e.target.querySelector('button[type="submit"]');
-  const textoBtn = submitBtn.textContent;
+  const submitBtn = document.getElementById('btn-submit-registro');
+  const esEdicion = Boolean(expedienteEditandoId);
+  const codigoEditando = expedienteEditandoId;
 
   const fechaAsignacion = document.getElementById('reg-fecha').value;
   const facilitador = document.getElementById('reg-facilitador').value;
-  const facObj = facilitadoresCatalogo.find(f => f.nombre === facilitador);
-  const telefonoFacilitador = facObj ? facObj.telefono : '';
   const accion = document.getElementById('reg-accion').value;
   const cliente = document.getElementById('reg-cliente').value;
   const lugar = document.getElementById('reg-lugar').value.trim();
+  const tasaDolar = parseFloat(document.getElementById('reg-tasa-dolar').value) || 0;
 
   const actT = document.getElementById('chk-traslado').checked;
   const actH = document.getElementById('chk-hospedaje').checked;
@@ -833,11 +844,11 @@ async function guardarRegistro(e) {
   }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Guardando operación...';
+  submitBtn.textContent = esEdicion ? 'Actualizando expediente...' : 'Guardando operación...';
 
   try {
     const compInp = document.getElementById('reg-comprobante-file');
-    let compInfo = { comprobanteNombre: '', comprobanteUrl: null };
+    let compInfo = null;
     if (compInp.files && compInp.files[0]) {
       compInfo = await subirArchivoComprobante(compInp.files[0]);
     }
@@ -902,102 +913,63 @@ async function guardarRegistro(e) {
       }
     };
 
-    let nuevoExp = null;
-    let nuevoMov = null;
-    let guardadoEnNube = false;
+    const payloadEnvio = {
+      fechaAsignacion,
+      facilitador,
+      accion,
+      cliente,
+      lugar,
+      tasaDolar,
+      segmentos: segmentosPayload
+    };
 
-    try {
-      const res = await fetch(API_ENDPOINTS.expedientes, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fechaAsignacion,
-          facilitador,
-          accion,
-          cliente,
-          lugar,
-          comprobanteNombre: compInfo.comprobanteNombre,
-          comprobanteUrl: compInfo.comprobanteUrl || '',
-          segmentos: segmentosPayload
-        })
-      });
-
-      if (manejarRespuestaSeguridad(res)) return;
-
-      if (res.ok) {
-        const data = await res.json();
-        nuevoExp = data.expediente;
-        nuevoMov = data.movimiento;
-        guardadoEnNube = true;
-      } else if (res.status === 400) {
-        const errData = await res.json();
-        throw new Error(errData.error || 'Error al validar el expediente.');
+    if (esEdicion) {
+      payloadEnvio.codigo = codigoEditando;
+      if (compInfo) {
+        payloadEnvio.comprobanteNombre = compInfo.comprobanteNombre;
+        payloadEnvio.comprobanteUrl = compInfo.comprobanteUrl || '';
       }
-    } catch (apiErr) {
-      if (apiErr.message && apiErr.message !== 'Failed to fetch' && !apiErr.message.includes('NetworkError')) {
-        throw apiErr;
-      }
+    } else {
+      payloadEnvio.comprobanteNombre = compInfo ? compInfo.comprobanteNombre : '';
+      payloadEnvio.comprobanteUrl = compInfo ? (compInfo.comprobanteUrl || '') : '';
     }
 
-    if (!guardadoEnNube) {
-      const montoTotal = segmentosPayload.traslado.costo + segmentosPayload.hospedaje.costo + segmentosPayload.viaticos.costo + segmentosPayload.alimentacion.costo;
-      nuevoExp = {
-        id: `EXP-${1000 + expedientes.length + 1}`,
-        fechaAsignacion,
-        facilitador,
-        telefonoFacilitador,
-        accion,
-        cliente,
-        lugar,
-        comprobanteNombre: compInfo.comprobanteNombre,
-        comprobanteUrl: compInfo.comprobanteUrl,
-        segmentos: segmentosPayload
-      };
-      nuevoMov = {
-        fecha: obtenerFechaHoraActual(),
-        facilitador,
-        cliente,
-        segmento: 'Operación',
-        accion: `Registro creado (${nuevoExp.id} | Lugar: ${lugar}${compInfo.comprobanteNombre ? ' | Con comprobante único' : ''}) — ${accion}`,
-        monto: montoTotal
-      };
+    const res = await fetch(API_ENDPOINTS.expedientes, {
+      method: esEdicion ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadEnvio)
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Error al guardar el expediente.');
     }
 
-    expedientes.unshift(nuevoExp);
-    movimientos.unshift(nuevoMov);
+    if (esEdicion) {
+      const idx = expedientes.findIndex(e => e.id === codigoEditando);
+      if (idx >= 0) expedientes[idx] = data.expediente;
+    } else {
+      expedientes.unshift(data.expediente);
+    }
+    if (data.movimiento) movimientos.unshift(data.movimiento);
     actualizarOpcionesAnio();
 
-    document.getElementById('form-registro').reset();
-    quitarArchivoOperacion();
-    document.getElementById('reg-facilitador-tel').classList.add('hidden');
-    ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-      document.getElementById(`chk-${seg}`).checked = true;
-      document.getElementById(`card-${seg}`).style.display = 'block';
-    });
-    inicializarFechasPorDefecto();
-    document.getElementById('viaticos-lista').innerHTML = '';
-    agregarFilaViatico();
-    document.getElementById('alimentacion-dias-lista').innerHTML = '';
-    agregarFilaAlimentacion();
-    actualizarTotalFormulario();
-
-    showToast(
-      guardadoEnNube
-        ? `Registro ${nuevoExp.id} guardado en PostgreSQL.`
-        : `Registro ${nuevoExp.id} guardado correctamente en memoria local.`
-    );
+    cancelarEdicion();
+    showToast(esEdicion ? `Expediente ${data.expediente.id} actualizado correctamente.` : `Registro ${data.expediente.id} guardado correctamente.`);
     switchTab('control');
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = textoBtn;
+    submitBtn.textContent = expedienteEditandoId ? `Guardar Cambios (${expedienteEditandoId})` : 'Guardar Registro Logístico';
   }
 }
 
 // ==================== CONTROL POR FACILITADOR, FILTROS Y SELECCIÓN ====================
 function norm(str) {
-  return (str || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return (str || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
 function limpiarFiltrosControl() {
@@ -1050,22 +1022,39 @@ function obtenerExpedientesSeleccionados() {
 function actualizarResumenSeleccion() {
   const seleccionados = obtenerExpedientesSeleccionados();
   let sumPagado = 0, sumProceso = 0, sumPendiente = 0;
+  let sumPagadoBs = 0, sumProcesoBs = 0, sumPendienteBs = 0;
 
   seleccionados.forEach(exp => {
+    const tasa = Number(exp.tasaDolar) || 0;
     ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
       const seg = exp.segmentos[k];
       if (!seg.activo) return;
-      if (seg.estatus === 'Pagado') sumPagado += seg.costo;
-      else if (seg.estatus === 'En Proceso') sumProceso += seg.costo;
-      else sumPendiente += seg.costo;
+      const montoBs = seg.costo * tasa;
+      if (seg.estatus === 'Pagado') {
+        sumPagado += seg.costo;
+        sumPagadoBs += montoBs;
+      } else if (seg.estatus === 'En Proceso') {
+        sumProceso += seg.costo;
+        sumProcesoBs += montoBs;
+      } else {
+        sumPendiente += seg.costo;
+        sumPendienteBs += montoBs;
+      }
     });
   });
 
   const sumTotal = sumPagado + sumProceso + sumPendiente;
+  const sumTotalBs = sumPagadoBs + sumProcesoBs + sumPendienteBs;
+
   document.getElementById('ctrl-sum-total').textContent = `$${sumTotal.toFixed(2)}`;
   document.getElementById('ctrl-sum-pagado').textContent = `$${sumPagado.toFixed(2)}`;
   document.getElementById('ctrl-sum-proceso').textContent = `$${sumProceso.toFixed(2)}`;
   document.getElementById('ctrl-sum-pendiente').textContent = `$${sumPendiente.toFixed(2)}`;
+
+  document.getElementById('ctrl-sum-total-bs').textContent = formatearBs(sumTotalBs);
+  document.getElementById('ctrl-sum-pagado-bs').textContent = formatearBs(sumPagadoBs);
+  document.getElementById('ctrl-sum-proceso-bs').textContent = formatearBs(sumProcesoBs);
+  document.getElementById('ctrl-sum-pendiente-bs').textContent = formatearBs(sumPendienteBs);
 
   document.getElementById('contador-resultados').textContent =
     `${seleccionados.length} seleccionados de ${ultimosExpedientesFiltrados.length}`;
@@ -1145,7 +1134,7 @@ function renderControlFacilitadores() {
     contenedor.innerHTML = `
       <div class="card p-8 text-center space-y-2">
         <p class="text-sm font-semibold text-white">No se encontraron expedientes en el período o filtros aplicados</p>
-        <p class="text-xs text-blue-200">Pruebe cambiando el día, semana, mes o año seleccionado, o limpie los filtros.</p>
+        <p class="text-xs text-blue-200">Pruebe cambiando el día, semana, mes o año seleccionado, o registre una nueva asignación.</p>
       </div>
     `;
     return;
@@ -1160,7 +1149,7 @@ function renderControlFacilitadores() {
 
     const alimInfo = formatearDetalleAlimentacion(s.alimentacion);
     const estaSeleccionado = !expedientesDeseleccionados.has(exp.id);
-    const tieneComprobante = Boolean(exp.comprobanteNombre);
+    const tieneComprobante = Boolean(exp.comprobanteNombre && exp.comprobanteUrl);
     const detalleTraslado = `${s.traslado.detalle}${s.traslado.chofer ? ` • Chofer: ${s.traslado.chofer}` : ''}`;
 
     const filasHtml = [
@@ -1173,7 +1162,7 @@ function renderControlFacilitadores() {
     const comprobanteHeaderHtml = tieneComprobante
       ? `<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <a href="${exp.comprobanteUrl || '#'}" target="_blank" onclick="${exp.comprobanteUrl ? '' : 'event.preventDefault(); showToast(\'Comprobante único de demostración precargado.\');'}" class="text-xs text-emerald-300 hover:underline font-semibold truncate max-w-[190px]" title="${exp.comprobanteNombre}">
+          <a href="${exp.comprobanteUrl}" target="_blank" class="text-xs text-emerald-300 hover:underline font-semibold truncate max-w-[190px]" title="${exp.comprobanteNombre}">
             ${exp.comprobanteNombre}
           </a>
           <label class="text-[11px] text-yellow-300 hover:text-yellow-200 cursor-pointer underline ml-1">
@@ -1199,6 +1188,7 @@ function renderControlFacilitadores() {
                 ${exp.telefonoFacilitador ? `<span class="text-xs font-medium px-2 py-0.5 rounded bg-[#112240] border border-[#234580] text-blue-100">Tel: ${exp.telefonoFacilitador}</span>` : ''}
                 <span class="text-xs font-medium px-2 py-0.5 rounded bg-[#112240] border border-[#234580] text-blue-100">Asig: ${exp.fechaAsignacion}</span>
                 <span class="text-xs font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">Lugar: ${exp.lugar}</span>
+                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Tasa: ${exp.tasaDolar > 0 ? 'Bs ' + Number(exp.tasaDolar).toFixed(2) : 'N/A'}</span>
               </div>
               <p class="text-xs text-blue-200 mt-1.5">
                 <span class="font-semibold text-white">Cliente:</span> ${exp.cliente} &bull;
@@ -1214,8 +1204,12 @@ function renderControlFacilitadores() {
             </div>
             <div class="text-left sm:text-right">
               <span class="text-xs text-blue-200 block">Total Operación</span>
-              <span class="text-lg font-bold text-yellow-400">$${totalExp.toFixed(2)}</span>
+              <span class="text-lg font-bold text-yellow-400 leading-tight block">$${totalExp.toFixed(2)}</span>
+              <span class="text-xs font-semibold text-blue-200 block">${exp.tasaDolar > 0 ? formatearBs(totalExp * exp.tasaDolar) : 'Sin tasa'}</span>
             </div>
+            <button type="button" onclick="editarExpediente('${exp.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-yellow-400/50 bg-yellow-400/10 hover:bg-yellow-400 hover:text-slate-950 text-yellow-300 transition">
+              Editar
+            </button>
           </div>
         </div>
 
@@ -1249,7 +1243,10 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
         <p class="text-white text-xs font-medium">${detalle}</p>
         ${rangoFechas ? `<p class="text-[11px] text-blue-200 mt-0.5">${rangoFechas}</p>` : ''}
       </td>
-      <td class="px-5 py-3 text-right font-bold text-yellow-300 whitespace-nowrap">$${seg.costo.toFixed(2)}</td>
+      <td class="px-5 py-3 text-right whitespace-nowrap">
+        <p class="font-bold text-yellow-300">$${seg.costo.toFixed(2)}</p>
+        <p class="text-[11px] text-blue-200">${exp.tasaDolar > 0 ? formatearBs(seg.costo * exp.tasaDolar) : '—'}</p>
+      </td>
       <td class="px-5 py-3 whitespace-nowrap">
         <select onchange="cambiarEstatusExpediente('${exp.id}', '${key}', this)" class="text-xs font-semibold rounded-full px-3 py-1 cursor-pointer focus:outline-none ${badgeClass}">
           <option value="Pendiente" ${seg.estatus === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
@@ -1271,56 +1268,27 @@ async function subirComprobanteOperacion(expId, input) {
 
   try {
     const uploadRes = await subirArchivoComprobante(file);
-    let movRegistrado = null;
+    const patchRes = await fetch(API_ENDPOINTS.expedientes, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codigo: expId,
+        operacion: 'comprobante',
+        comprobanteNombre: uploadRes.comprobanteNombre,
+        comprobanteUrl: uploadRes.comprobanteUrl
+      })
+    });
 
-    try {
-      const patchRes = await fetch(API_ENDPOINTS.expedientes, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          codigo: expId,
-          operacion: 'comprobante',
-          comprobanteNombre: uploadRes.comprobanteNombre,
-          comprobanteUrl: uploadRes.comprobanteUrl
-        })
-      });
+    if (manejarRespuestaSeguridad(patchRes)) return;
 
-      if (manejarRespuestaSeguridad(patchRes)) return;
-
-      if (patchRes.ok) {
-        const data = await patchRes.json();
-        movRegistrado = data.movimiento;
-      } else if (patchRes.status === 400) {
-        const errData = await patchRes.json();
-        throw new Error(errData.error || 'No se pudo vincular el comprobante.');
-      }
-    } catch (apiErr) {
-      if (apiErr.message && apiErr.message !== 'Failed to fetch' && !apiErr.message.includes('NetworkError')) {
-        throw apiErr;
-      }
+    const data = await patchRes.json();
+    if (!patchRes.ok) {
+      throw new Error(data.error || 'No se pudo vincular el comprobante.');
     }
 
     exp.comprobanteNombre = uploadRes.comprobanteNombre;
     exp.comprobanteUrl = uploadRes.comprobanteUrl;
-
-    if (movRegistrado) {
-      movimientos.unshift(movRegistrado);
-    } else {
-      const s = exp.segmentos;
-      const montoTotal = (s.traslado.activo ? s.traslado.costo : 0) +
-                         (s.hospedaje.activo ? s.hospedaje.costo : 0) +
-                         (s.viaticos.activo ? s.viaticos.costo : 0) +
-                         (s.alimentacion.activo ? s.alimentacion.costo : 0);
-
-      movimientos.unshift({
-        fecha: obtenerFechaHoraActual(),
-        facilitador: exp.facilitador,
-        cliente: exp.cliente,
-        segmento: 'Operación',
-        accion: `Comprobante único adjuntado en ${exp.id} (${file.name})`,
-        monto: montoTotal
-      });
-    }
+    if (data.movimiento) movimientos.unshift(data.movimiento);
 
     showToast(`Comprobante único cargado en ${exp.id}. Estatus desbloqueados en todos sus apartados.`);
     renderControlFacilitadores();
@@ -1336,7 +1304,7 @@ async function cambiarEstatusExpediente(expId, segKey, selectEl) {
   const anterior = seg.estatus;
   const nuevoEstatus = selectEl.value;
 
-  if (nuevoEstatus !== 'Pendiente' && !exp.comprobanteNombre) {
+  if (nuevoEstatus !== 'Pendiente' && !exp.comprobanteUrl) {
     selectEl.value = anterior;
     showToast(`Acción denegada: Suba primero el Comprobante Único de la operación ${exp.id}.`, 'error');
     return;
@@ -1345,49 +1313,26 @@ async function cambiarEstatusExpediente(expId, segKey, selectEl) {
   selectEl.disabled = true;
 
   try {
-    let movRegistrado = null;
+    const patchRes = await fetch(API_ENDPOINTS.expedientes, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codigo: expId,
+        operacion: 'estatus',
+        segKey,
+        nuevoEstatus
+      })
+    });
 
-    try {
-      const patchRes = await fetch(API_ENDPOINTS.expedientes, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          codigo: expId,
-          operacion: 'estatus',
-          segKey,
-          nuevoEstatus
-        })
-      });
+    if (manejarRespuestaSeguridad(patchRes)) return;
 
-      if (manejarRespuestaSeguridad(patchRes)) return;
-
-      if (patchRes.ok) {
-        const data = await patchRes.json();
-        movRegistrado = data.movimiento;
-      } else if (patchRes.status === 400) {
-        const errData = await patchRes.json();
-        throw new Error(errData.error || 'Cambio de estatus bloqueado por el servidor.');
-      }
-    } catch (apiErr) {
-      if (apiErr.message && apiErr.message !== 'Failed to fetch' && !apiErr.message.includes('NetworkError')) {
-        throw apiErr;
-      }
+    const data = await patchRes.json();
+    if (!patchRes.ok) {
+      throw new Error(data.error || 'Cambio de estatus bloqueado por el servidor.');
     }
 
     seg.estatus = nuevoEstatus;
-
-    if (movRegistrado) {
-      movimientos.unshift(movRegistrado);
-    } else {
-      movimientos.unshift({
-        fecha: obtenerFechaHoraActual(),
-        facilitador: exp.facilitador,
-        cliente: exp.cliente,
-        segmento: segKey.charAt(0).toUpperCase() + segKey.slice(1),
-        accion: `Cambio de estatus (${exp.id}): ${anterior} → ${nuevoEstatus}`,
-        monto: seg.costo
-      });
-    }
+    if (data.movimiento) movimientos.unshift(data.movimiento);
 
     showToast(`Estatus de ${segKey} actualizado a "${nuevoEstatus}".`);
     renderControlFacilitadores();
@@ -1613,7 +1558,7 @@ function exportarReportePDF() {
   showToast(`Reporte "${nombreArchivo}" exportado (${seleccionados.length} expedientes).`);
 }
 
-// ==================== DASHBOARD Y GRÁFICAS (COLORES DE DATOS INTACTOS) ====================
+// ==================== DASHBOARD Y GRÁFICAS ====================
 function renderDashboard() {
   const stats = {
     traslado: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
