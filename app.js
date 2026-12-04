@@ -1207,9 +1207,17 @@ function renderControlFacilitadores() {
               <span class="text-lg font-bold text-yellow-400 leading-tight block">$${totalExp.toFixed(2)}</span>
               <span class="text-xs font-semibold text-blue-200 block">${exp.tasaDolar > 0 ? formatearBs(totalExp * exp.tasaDolar) : 'Sin tasa'}</span>
             </div>
-            <button type="button" onclick="editarExpediente('${exp.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-yellow-400/50 bg-yellow-400/10 hover:bg-yellow-400 hover:text-slate-950 text-yellow-300 transition">
-              Editar
-            </button>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="editarExpediente('${exp.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-yellow-400/50 bg-yellow-400/10 hover:bg-yellow-400 hover:text-slate-950 text-yellow-300 transition">
+                Editar
+              </button>
+              ${(usuarioActual && (usuarioActual.rol === 'superadmin' || usuarioActual.rol === 'admin'))
+                ? `<button type="button" onclick="borrarExpediente('${exp.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-red-500/40 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white transition" title="Solo administrador">
+                    Borrar
+                  </button>`
+                : ''
+              }
+            </div>
           </div>
         </div>
 
@@ -1292,6 +1300,41 @@ async function subirComprobanteOperacion(expId, input) {
 
     showToast(`Comprobante único cargado en ${exp.id}. Estatus desbloqueados en todos sus apartados.`);
     renderControlFacilitadores();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function borrarExpediente(expId) {
+  if (!usuarioActual || (usuarioActual.rol !== 'superadmin' && usuarioActual.rol !== 'admin')) {
+    showToast('Solo el administrador puede borrar controles por facilitador.', 'error');
+    return;
+  }
+
+  if (!confirm(`¿Seguro que desea eliminar permanentemente el expediente ${expId}? Esta acción no se puede deshacer.`)) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ENDPOINTS.expedientes}?codigo=${encodeURIComponent(expId)}`, {
+      method: 'DELETE'
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo eliminar el expediente.');
+    }
+
+    expedientes = expedientes.filter(e => e.id !== expId);
+    expedientesDeseleccionados.delete(expId);
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    showToast(`Expediente ${expId} eliminado correctamente.`);
+    renderControlFacilitadores();
+    renderDashboard();
+    renderMovimientos();
   } catch (err) {
     showToast(err.message, 'error');
   }
