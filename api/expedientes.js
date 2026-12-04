@@ -567,7 +567,67 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Operación PATCH no reconocida.' });
     }
 
-    res.setHeader('Allow', ['GET', 'POST', 'PUT', 'PATCH']);
+    // ==================== BORRAR EXPEDIENTE (SOLO ADMIN) ====================
+    if (req.method === 'DELETE') {
+      const esAdmin = acceso.sesion.rol === 'superadmin' || acceso.sesion.rol === 'admin';
+      if (!esAdmin) {
+        return res.status(403).json({ error: 'Acceso denegado. Solo el administrador puede borrar controles por facilitador.' });
+      }
+
+      const urlObj = new URL(req.url, 'http://localhost');
+      const body = typeof req.body === 'string' && req.body ? JSON.parse(req.body) : (req.body || {});
+      const codigo = String(urlObj.searchParams.get('codigo') || body.codigo || '').trim();
+
+      if (!codigo) {
+        return res.status(400).json({ error: 'Indique el código del expediente a eliminar.' });
+      }
+
+      const [exp] = await sql`
+        SELECT
+          e.id,
+          e.codigo,
+          e.lugar,
+          f.nombre AS facilitador,
+          c.nombre AS cliente
+        FROM expedientes e
+        JOIN facilitadores f ON f.id = e.facilitador_id
+        JOIN clientes c ON c.id = e.cliente_id
+        WHERE e.codigo = ${codigo}
+        LIMIT 1
+      `;
+
+      if (!exp) {
+        return res.status(404).json({ error: `Expediente ${codigo} no encontrado.` });
+      }
+
+      const [{ total_op }] = await sql`
+        SELECT COALESCE(SUM(costo), 0)::float AS total_op
+        FROM expediente_segmentos
+        WHERE expediente_id = ${exp.id}
+      `;
+
+      await sql`DELETE FROM expedientes WHERE id = ${exp.id}`;
+
+      const accionLog = `Expediente eliminado por ${acceso.sesion.username || 'admin'} (${exp.codigo} | Lugar: ${exp.lugar})`;
+      await sql`
+        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
+        VALUES (${exp.facilitador}, ${exp.cliente}, 'Eliminación', ${accionLog}, ${total_op})
+      `;
+
+      return res.status(200).json({
+        deletedCodigo: exp.codigo,
+        movimiento: {
+          fecha: formatearFechaHora(),
+          facilitador: exp.facilitador,
+          cliente: exp.cliente,
+          segmento: 'Eliminación',
+          accion: accionLog,
+          monto: total_op
+        }
+      });
+    }
+
+    res.setHeader('Allow', ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
     return res.status(405).json({ error: `Método ${req.method} no permitido.` });
   } catch (error) {
     console.error('Error en /api/expedientes:', error);
