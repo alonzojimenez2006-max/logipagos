@@ -20,6 +20,10 @@ function formatearBs(montoBs) {
   return 'Bs ' + val.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function esUsuarioAdmin() {
+  return Boolean(usuarioActual && (usuarioActual.rol === 'superadmin' || usuarioActual.rol === 'admin'));
+}
+
 // Catálogos iniciales (se sincronizan con Neon PostgreSQL vía /api/catalogos)
 let facilitadoresCatalogo = [
   { id: 'FAC-01', nombre: 'Ing. Carlos Mendoza', telefono: '0414-8421590', origen: 'El Tigre' },
@@ -524,14 +528,64 @@ async function registrarAccionFormacion(e) {
   }
 }
 
+function escaparHtmlAttr(str) {
+  return String(str || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+async function borrarItemCatalogo(tipo, codigo, nombre) {
+  if (!esUsuarioAdmin()) {
+    showToast('Solo el administrador puede borrar registros de catálogos.', 'error');
+    return;
+  }
+
+  if (!confirm(`¿Seguro que desea eliminar "${nombre}" (${codigo})?`)) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ENDPOINTS.catalogos}?tipo=${encodeURIComponent(tipo)}&codigo=${encodeURIComponent(codigo)}`, {
+      method: 'DELETE'
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo eliminar el registro del catálogo.');
+    }
+
+    if (tipo === 'facilitador') {
+      facilitadoresCatalogo = facilitadoresCatalogo.filter(f => f.id !== codigo);
+    } else if (tipo === 'cliente') {
+      clientesCatalogo = clientesCatalogo.filter(c => c.id !== codigo);
+    } else if (tipo === 'accion') {
+      accionesCatalogo = accionesCatalogo.filter(a => a.id !== codigo);
+    }
+
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    sincronizarSelectoresCatalogos();
+    renderCatalogos();
+    renderMovimientos();
+    showToast(`Registro "${nombre}" eliminado del catálogo.`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 function renderCatalogos() {
+  const admin = esUsuarioAdmin();
+
   document.getElementById('lista-cat-facilitadores').innerHTML = facilitadoresCatalogo.map(f => `
     <div class="py-2.5 flex items-center justify-between gap-2">
       <div>
         <p class="text-sm font-semibold text-white">${f.nombre}</p>
         <p class="text-xs text-blue-200">Origen: ${f.origen}</p>
       </div>
-      <span class="text-xs font-semibold px-2.5 py-1 rounded-md bg-yellow-400/15 text-yellow-300 border border-yellow-400/30 whitespace-nowrap">${f.telefono}</span>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-xs font-semibold px-2.5 py-1 rounded-md bg-yellow-400/15 text-yellow-300 border border-yellow-400/30 whitespace-nowrap">${f.telefono}</span>
+        ${admin ? `<button type="button" onclick="borrarItemCatalogo('facilitador', '${escaparHtmlAttr(f.id)}', '${escaparHtmlAttr(f.nombre)}')" class="text-[11px] font-bold px-2 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">Borrar</button>` : ''}
+      </div>
     </div>
   `).join('');
 
@@ -541,7 +595,10 @@ function renderCatalogos() {
         <p class="text-sm font-semibold text-white">${c.nombre}</p>
         <p class="text-xs text-blue-200">${c.zona}</p>
       </div>
-      <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${c.id}</span>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${c.id}</span>
+        ${admin ? `<button type="button" onclick="borrarItemCatalogo('cliente', '${escaparHtmlAttr(c.id)}', '${escaparHtmlAttr(c.nombre)}')" class="text-[11px] font-bold px-2 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">Borrar</button>` : ''}
+      </div>
     </div>
   `).join('');
 
@@ -551,7 +608,10 @@ function renderCatalogos() {
         <p class="text-sm font-semibold text-white">${a.nombre}</p>
         <p class="text-xs text-blue-200">Duración: ${a.duracion}</p>
       </div>
-      <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${a.id}</span>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${a.id}</span>
+        ${admin ? `<button type="button" onclick="borrarItemCatalogo('accion', '${escaparHtmlAttr(a.id)}', '${escaparHtmlAttr(a.nombre)}')" class="text-[11px] font-bold px-2 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">Borrar</button>` : ''}
+      </div>
     </div>
   `).join('');
 }
@@ -580,6 +640,39 @@ async function subirArchivoComprobante(file) {
 }
 
 // ==================== REGISTRO Y COMPROBANTE ÚNICO ====================
+function obtenerTipoComprobanteForm() {
+  const checked = document.querySelector('input[name="reg-tipo-comprobante"]:checked');
+  return checked ? checked.value : 'general';
+}
+
+function cambiarTipoComprobanteForm() {
+  const modo = obtenerTipoComprobanteForm();
+  const wrapGen = document.getElementById('wrap-comprobante-general');
+  if (wrapGen) wrapGen.classList.toggle('hidden', modo === 'apartado');
+
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
+    const wrapSeg = document.getElementById(`wrap-comp-${seg}`);
+    if (wrapSeg) wrapSeg.classList.toggle('hidden', modo !== 'apartado');
+    validarCambioEstatusForm(seg);
+  });
+}
+
+function validarArchivoSegmento(seg) {
+  const fileInput = document.getElementById(`${seg}-comprobante-file`);
+  const estadoEl = document.getElementById(`${seg}-comprobante-estado`);
+  if (!fileInput || !estadoEl) return;
+
+  if (fileInput.files && fileInput.files.length > 0) {
+    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus desbloqueado.`;
+    estadoEl.className = 'text-[11px] text-emerald-300 font-medium';
+  } else {
+    estadoEl.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
+    estadoEl.className = 'text-[11px] text-amber-300';
+    const sel = document.getElementById(`${seg}-estatus`);
+    if (sel) sel.value = 'Pendiente';
+  }
+}
+
 function toggleSegmentCard(seg) {
   const checked = document.getElementById(`chk-${seg}`).checked;
   document.getElementById(`card-${seg}`).style.display = checked ? 'block' : 'none';
@@ -617,15 +710,28 @@ function quitarArchivoOperacion() {
 }
 
 function validarCambioEstatusForm(seg) {
-  const fileInput = document.getElementById('reg-comprobante-file');
+  const modo = obtenerTipoComprobanteForm();
   const select = document.getElementById(`${seg}-estatus`);
-  const expEdit = expedienteEditandoId ? expedientes.find(e => e.id === expedienteEditandoId) : null;
-  const tienePrevio = Boolean(expEdit && expEdit.comprobanteUrl);
-  const tieneNuevo = Boolean(fileInput.files && fileInput.files.length > 0);
+  if (!select || select.value === 'Pendiente') return;
 
-  if (select.value !== 'Pendiente' && !tieneNuevo && !tienePrevio) {
-    select.value = 'Pendiente';
-    showToast('Bloqueado: Adjunte primero el Comprobante Único de la operación en Datos de la Asignación.', 'error');
+  const expEdit = expedienteEditandoId ? expedientes.find(e => e.id === expedienteEditandoId) : null;
+
+  if (modo === 'apartado') {
+    const segInput = document.getElementById(`${seg}-comprobante-file`);
+    const tieneNuevoSeg = Boolean(segInput && segInput.files && segInput.files.length > 0);
+    const tienePrevioSeg = Boolean(expEdit && expEdit.segmentos?.[seg]?.comprobanteUrl);
+    if (!tieneNuevoSeg && !tienePrevioSeg) {
+      select.value = 'Pendiente';
+      showToast(`Bloqueado: Adjunte primero el comprobante del apartado ${seg}.`, 'error');
+    }
+  } else {
+    const fileInput = document.getElementById('reg-comprobante-file');
+    const tieneNuevo = Boolean(fileInput && fileInput.files && fileInput.files.length > 0);
+    const tienePrevio = Boolean(expEdit && expEdit.comprobanteUrl);
+    if (!tieneNuevo && !tienePrevio) {
+      select.value = 'Pendiente';
+      showToast('Bloqueado: Adjunte primero el Comprobante General de la operación.', 'error');
+    }
   }
 }
 
@@ -735,6 +841,11 @@ function editarExpediente(expId) {
   document.getElementById('reg-lugar').value = exp.lugar || '';
   document.getElementById('reg-tasa-dolar').value = exp.tasaDolar > 0 ? Number(exp.tasaDolar).toFixed(2) : '';
 
+  const modoExp = exp.tipoComprobante === 'apartado' ? 'apartado' : 'general';
+  const radioModo = document.querySelector(`input[name="reg-tipo-comprobante"][value="${modoExp}"]`);
+  if (radioModo) radioModo.checked = true;
+  cambiarTipoComprobanteForm();
+
   const estadoEl = document.getElementById('reg-comprobante-estado');
   const btnQuitar = document.getElementById('btn-quitar-comprobante');
   document.getElementById('reg-comprobante-file').value = '';
@@ -747,6 +858,22 @@ function editarExpediente(expId) {
     estadoEl.className = 'text-[11px] text-amber-300 mt-0.5';
     btnQuitar.classList.add('hidden');
   }
+
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
+    const fInp = document.getElementById(`${seg}-comprobante-file`);
+    const estSeg = document.getElementById(`${seg}-comprobante-estado`);
+    if (fInp) fInp.value = '';
+    const segData = exp.segmentos?.[seg];
+    if (estSeg) {
+      if (segData && segData.comprobanteNombre && segData.comprobanteUrl) {
+        estSeg.textContent = `Soporte actual: "${segData.comprobanteNombre}" (suba otro para reemplazar).`;
+        estSeg.className = 'text-[11px] text-emerald-300 font-medium';
+      } else {
+        estSeg.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
+        estSeg.className = 'text-[11px] text-amber-300';
+      }
+    }
+  });
 
   const s = exp.segmentos;
 
@@ -805,7 +932,19 @@ function cancelarEdicion() {
   document.getElementById('banner-edicion').classList.add('hidden');
   document.getElementById('btn-submit-registro').textContent = 'Guardar Registro Logístico';
   document.getElementById('form-registro').reset();
+  const radioGen = document.querySelector('input[name="reg-tipo-comprobante"][value="general"]');
+  if (radioGen) radioGen.checked = true;
+  cambiarTipoComprobanteForm();
   quitarArchivoOperacion();
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
+    const fInp = document.getElementById(`${seg}-comprobante-file`);
+    const estSeg = document.getElementById(`${seg}-comprobante-estado`);
+    if (fInp) fInp.value = '';
+    if (estSeg) {
+      estSeg.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
+      estSeg.className = 'text-[11px] text-amber-300';
+    }
+  });
   document.getElementById('reg-facilitador-tel').classList.add('hidden');
   ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
     document.getElementById(`chk-${seg}`).checked = true;
@@ -847,10 +986,21 @@ async function guardarRegistro(e) {
   submitBtn.textContent = esEdicion ? 'Actualizando expediente...' : 'Guardando operación...';
 
   try {
+    const tipoComprobante = obtenerTipoComprobanteForm();
     const compInp = document.getElementById('reg-comprobante-file');
     let compInfo = null;
-    if (compInp.files && compInp.files[0]) {
+    if (tipoComprobante === 'general' && compInp.files && compInp.files[0]) {
       compInfo = await subirArchivoComprobante(compInp.files[0]);
+    }
+
+    const compSegs = {};
+    if (tipoComprobante === 'apartado') {
+      for (const seg of ['traslado', 'hospedaje', 'viaticos', 'alimentacion']) {
+        const inpSeg = document.getElementById(`${seg}-comprobante-file`);
+        if (inpSeg && inpSeg.files && inpSeg.files[0]) {
+          compSegs[seg] = await subirArchivoComprobante(inpSeg.files[0]);
+        }
+      }
     }
 
     const vItems = [];
@@ -913,6 +1063,15 @@ async function guardarRegistro(e) {
       }
     };
 
+    if (tipoComprobante === 'apartado') {
+      ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
+        if (compSegs[seg]) {
+          segmentosPayload[seg].comprobanteNombre = compSegs[seg].comprobanteNombre;
+          segmentosPayload[seg].comprobanteUrl = compSegs[seg].comprobanteUrl;
+        }
+      });
+    }
+
     const payloadEnvio = {
       fechaAsignacion,
       facilitador,
@@ -920,6 +1079,7 @@ async function guardarRegistro(e) {
       cliente,
       lugar,
       tasaDolar,
+      tipoComprobante,
       segmentos: segmentosPayload
     };
 
@@ -1159,22 +1319,27 @@ function renderControlFacilitadores() {
       renderFilaSegmento(exp, 'alimentacion', 'Alimentación', alimInfo.titulo, alimInfo.sub)
     ].join('');
 
-    const comprobanteHeaderHtml = tieneComprobante
-      ? `<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40">
-          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <a href="${exp.comprobanteUrl}" target="_blank" class="text-xs text-emerald-300 hover:underline font-semibold truncate max-w-[190px]" title="${exp.comprobanteNombre}">
-            ${exp.comprobanteNombre}
-          </a>
-          <label class="text-[11px] text-yellow-300 hover:text-yellow-200 cursor-pointer underline ml-1">
-            Cambiar
+    const esPorApartado = exp.tipoComprobante === 'apartado';
+    const comprobanteHeaderHtml = esPorApartado
+      ? `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-400/40">
+          Comprobante por Apartado
+        </span>`
+      : (tieneComprobante
+        ? `<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <a href="${exp.comprobanteUrl}" target="_blank" class="text-xs text-emerald-300 hover:underline font-semibold truncate max-w-[190px]" title="${exp.comprobanteNombre}">
+              ${exp.comprobanteNombre}
+            </a>
+            <label class="text-[11px] text-yellow-300 hover:text-yellow-200 cursor-pointer underline ml-1">
+              Cambiar
+              <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteOperacion('${exp.id}', this)">
+            </label>
+          </div>`
+        : `<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 cursor-pointer transition shadow-sm">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            <span>Subir Comprobante General</span>
             <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteOperacion('${exp.id}', this)">
-          </label>
-        </div>`
-      : `<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 cursor-pointer transition shadow-sm">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-          <span>Subir Comprobante Único</span>
-          <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteOperacion('${exp.id}', this)">
-        </label>`;
+          </label>`);
 
     contenedor.innerHTML += `
       <div class="card overflow-hidden ${estaSeleccionado ? 'ring-1 ring-yellow-400/50' : 'opacity-80'}">
@@ -1227,6 +1392,7 @@ function renderControlFacilitadores() {
               <tr>
                 <th class="px-5 py-2.5">Segmento</th>
                 <th class="px-5 py-2.5">Detalle y Fechas</th>
+                ${esPorApartado ? '<th class="px-5 py-2.5">Comprobante</th>' : ''}
                 <th class="px-5 py-2.5 text-right">Costo</th>
                 <th class="px-5 py-2.5">Estatus Independiente</th>
               </tr>
@@ -1243,6 +1409,26 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
   const seg = exp.segmentos[key];
   if (!seg.activo) return '';
   const badgeClass = seg.estatus === 'Pagado' ? 'badge-pagado' : (seg.estatus === 'En Proceso' ? 'badge-proceso' : 'badge-pendiente');
+  const esPorApartado = exp.tipoComprobante === 'apartado';
+  const tieneCompSeg = Boolean(seg.comprobanteNombre && seg.comprobanteUrl);
+
+  const compCeldaHtml = esPorApartado
+    ? `<td class="px-5 py-3 whitespace-nowrap">
+        ${tieneCompSeg
+          ? `<div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40">
+              <a href="${seg.comprobanteUrl}" target="_blank" class="text-[11px] text-emerald-300 hover:underline font-semibold truncate max-w-[130px]" title="${seg.comprobanteNombre}">${seg.comprobanteNombre}</a>
+              <label class="text-[10px] text-yellow-300 hover:text-yellow-200 cursor-pointer underline">
+                Cambiar
+                <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', '${key}', this)">
+              </label>
+            </div>`
+          : `<label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 cursor-pointer transition">
+              <span>Subir</span>
+              <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', '${key}', this)">
+            </label>`
+        }
+      </td>`
+    : '';
 
   return `
     <tr class="hover:bg-[#172e54]/60">
@@ -1251,6 +1437,7 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
         <p class="text-white text-xs font-medium">${detalle}</p>
         ${rangoFechas ? `<p class="text-[11px] text-blue-200 mt-0.5">${rangoFechas}</p>` : ''}
       </td>
+      ${compCeldaHtml}
       <td class="px-5 py-3 text-right whitespace-nowrap">
         <p class="font-bold text-yellow-300">$${seg.costo.toFixed(2)}</p>
         <p class="text-[11px] text-blue-200">${exp.tasaDolar > 0 ? formatearBs(seg.costo * exp.tasaDolar) : '—'}</p>
@@ -1264,6 +1451,46 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
       </td>
     </tr>
   `;
+}
+
+async function subirComprobanteSegmento(expId, segKey, input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  const exp = expedientes.find(e => e.id === expId);
+  if (!exp) return;
+
+  showToast(`Subiendo comprobante de ${segKey} ("${file.name}")...`);
+
+  try {
+    const uploadRes = await subirArchivoComprobante(file);
+    const patchRes = await fetch(API_ENDPOINTS.expedientes, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codigo: expId,
+        operacion: 'comprobante_segmento',
+        segKey,
+        comprobanteNombre: uploadRes.comprobanteNombre,
+        comprobanteUrl: uploadRes.comprobanteUrl
+      })
+    });
+
+    if (manejarRespuestaSeguridad(patchRes)) return;
+
+    const data = await patchRes.json();
+    if (!patchRes.ok) {
+      throw new Error(data.error || 'No se pudo vincular el comprobante del apartado.');
+    }
+
+    exp.segmentos[segKey].comprobanteNombre = uploadRes.comprobanteNombre;
+    exp.segmentos[segKey].comprobanteUrl = uploadRes.comprobanteUrl;
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    showToast(`Comprobante de ${segKey} cargado en ${exp.id}.`);
+    renderControlFacilitadores();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 async function subirComprobanteOperacion(expId, input) {
@@ -1347,10 +1574,17 @@ async function cambiarEstatusExpediente(expId, segKey, selectEl) {
   const anterior = seg.estatus;
   const nuevoEstatus = selectEl.value;
 
-  if (nuevoEstatus !== 'Pendiente' && !exp.comprobanteUrl) {
-    selectEl.value = anterior;
-    showToast(`Acción denegada: Suba primero el Comprobante Único de la operación ${exp.id}.`, 'error');
-    return;
+  if (nuevoEstatus !== 'Pendiente') {
+    if (exp.tipoComprobante === 'apartado' && !seg.comprobanteUrl) {
+      selectEl.value = anterior;
+      showToast(`Acción denegada: Suba primero el comprobante del apartado ${segKey} en ${exp.id}.`, 'error');
+      return;
+    }
+    if (exp.tipoComprobante !== 'apartado' && !exp.comprobanteUrl) {
+      selectEl.value = anterior;
+      showToast(`Acción denegada: Suba primero el Comprobante General de la operación ${exp.id}.`, 'error');
+      return;
+    }
   }
 
   selectEl.disabled = true;
@@ -1455,12 +1689,13 @@ function exportarReportePDF() {
   const etiquetasSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
 
   seleccionados.forEach(exp => {
-    const compTexto = exp.comprobanteNombre ? `Único: ${exp.comprobanteNombre}` : 'Sin comprobante';
-
     ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
       const seg = exp.segmentos[k];
       if (!seg.activo) return;
       statsSeg[k][seg.estatus] += seg.costo;
+      const compTexto = exp.tipoComprobante === 'apartado'
+        ? (seg.comprobanteNombre ? `Apartado: ${seg.comprobanteNombre}` : 'Sin comprobante')
+        : (exp.comprobanteNombre ? `General: ${exp.comprobanteNombre}` : 'Sin comprobante');
 
       let detalleTxt = '';
       if (k === 'traslado') {
@@ -1699,15 +1934,76 @@ function renderDashboard() {
 }
 
 // ==================== MOVIMIENTOS ====================
+async function borrarMovimiento(id) {
+  if (!esUsuarioAdmin()) {
+    showToast('Solo el administrador puede borrar registros de movimientos.', 'error');
+    return;
+  }
+
+  if (!id) {
+    showToast('Recargue la página para sincronizar el ID de este movimiento antes de borrarlo.', 'error');
+    return;
+  }
+
+  if (!confirm('¿Seguro que desea eliminar este registro de la bitácora de movimientos?')) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ENDPOINTS.expedientes}?tipo=movimiento&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo eliminar el movimiento.');
+    }
+
+    movimientos = movimientos.filter(m => m.id !== id);
+    renderMovimientos();
+    showToast('Movimiento eliminado correctamente.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 function renderMovimientos() {
-  document.getElementById('tabla-movimientos').innerHTML = movimientos.map(m => `
+  const admin = esUsuarioAdmin();
+  const thAcciones = document.getElementById('th-mov-acciones');
+  if (thAcciones) {
+    thAcciones.classList.toggle('hidden', !admin);
+  }
+
+  const tbody = document.getElementById('tabla-movimientos');
+  if (movimientos.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="${admin ? 8 : 7}" class="px-5 py-8 text-center text-xs text-blue-200">
+          No hay movimientos registrados.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = movimientos.map(m => `
     <tr class="hover:bg-[#172e54]/50">
       <td class="px-5 py-3 text-xs text-blue-200 whitespace-nowrap">${m.fecha}</td>
+      <td class="px-5 py-3 text-xs font-semibold text-yellow-300 whitespace-nowrap">${m.usuario || 'Sistema'}</td>
       <td class="px-5 py-3 font-medium text-white">${m.facilitador}</td>
       <td class="px-5 py-3 text-blue-100 text-xs">${m.cliente}</td>
       <td class="px-5 py-3"><span class="text-xs font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${m.segmento}</span></td>
       <td class="px-5 py-3 text-white">${m.accion}</td>
-      <td class="px-5 py-3 text-right font-bold text-yellow-400">$${m.monto.toFixed(2)}</td>
+      <td class="px-5 py-3 text-right font-bold text-yellow-400 whitespace-nowrap">$${Number(m.monto || 0).toFixed(2)}</td>
+      ${admin ? `
+        <td class="px-5 py-3 text-right whitespace-nowrap">
+          <button type="button" onclick="borrarMovimiento(${m.id || 'null'})" class="text-[11px] font-bold px-2.5 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">
+            Borrar
+          </button>
+        </td>
+      ` : ''}
     </tr>
   `).join('');
 }
