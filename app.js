@@ -1969,6 +1969,13 @@ async function borrarMovimiento(id) {
   }
 }
 
+function seleccionarUsuarioMovimientos(usuario) {
+  const sel = document.getElementById('filtro-mov-usuario');
+  if (!sel) return;
+  sel.value = (sel.value === usuario) ? 'TODOS' : usuario;
+  renderMovimientos();
+}
+
 function renderMovimientos() {
   const admin = esUsuarioAdmin();
   const thAcciones = document.getElementById('th-mov-acciones');
@@ -1976,22 +1983,99 @@ function renderMovimientos() {
     thAcciones.classList.toggle('hidden', !admin);
   }
 
+  // Agrupar actividad por usuario responsable
+  const mapaUsuarios = new Map();
+  movimientos.forEach(m => {
+    const usr = (m.usuario || 'Sistema').trim() || 'Sistema';
+    if (!mapaUsuarios.has(usr)) {
+      mapaUsuarios.set(usr, {
+        usuario: usr,
+        total: 0,
+        ultimaFecha: m.fecha || '-',
+        ultimaAccion: m.accion || ''
+      });
+    }
+    mapaUsuarios.get(usr).total += 1;
+  });
+
+  const listaUsuarios = Array.from(mapaUsuarios.values()).sort((a, b) => b.total - a.total);
+
+  // Sincronizar selector de filtro por usuario
+  const selUsr = document.getElementById('filtro-mov-usuario');
+  const filtroActual = selUsr ? selUsr.value : 'TODOS';
+  if (selUsr) {
+    selUsr.innerHTML = '<option value="TODOS">Todos los usuarios</option>' +
+      listaUsuarios.map(u => `<option value="${escaparHtmlAttr(u.usuario)}">${u.usuario} (${u.total})</option>`).join('');
+    if (filtroActual !== 'TODOS' && mapaUsuarios.has(filtroActual)) {
+      selUsr.value = filtroActual;
+    } else {
+      selUsr.value = 'TODOS';
+    }
+  }
+
+  const usuarioFiltrado = selUsr ? selUsr.value : 'TODOS';
+
+  // Renderizar apartado de responsables
+  const badgeContUsr = document.getElementById('contador-mov-usuarios');
+  if (badgeContUsr) {
+    badgeContUsr.textContent = `${listaUsuarios.length} ${listaUsuarios.length === 1 ? 'usuario registrado' : 'usuarios registrados'}`;
+  }
+
+  const panelResp = document.getElementById('panel-responsables-movimientos');
+  if (panelResp) {
+    if (listaUsuarios.length === 0) {
+      panelResp.innerHTML = `
+        <div class="col-span-full text-center py-4 text-xs text-blue-200 bg-[#0b172a]/70 rounded-lg border border-[#1e3a6e]">
+          Aún no hay actividad registrada por usuarios.
+        </div>
+      `;
+    } else {
+      panelResp.innerHTML = listaUsuarios.map(u => {
+        const activo = usuarioFiltrado === u.usuario;
+        return `
+          <button type="button" onclick="seleccionarUsuarioMovimientos('${escaparHtmlAttr(u.usuario)}')" class="text-left p-3.5 rounded-xl border transition ${activo ? 'bg-yellow-400/15 border-yellow-400 ring-1 ring-yellow-400/60' : 'bg-[#0b172a] border-[#1e3a6e] hover:border-yellow-400/50'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-yellow-300 truncate">@${u.usuario}</span>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-200 whitespace-nowrap">${u.total} mov.</span>
+            </div>
+            <p class="text-[11px] text-white mt-2 line-clamp-1" title="${escaparHtmlAttr(u.ultimaAccion)}">${u.ultimaAccion}</p>
+            <p class="text-[10px] text-blue-200 mt-1">Último: ${u.ultimaFecha}</p>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
+  const movsVisibles = usuarioFiltrado === 'TODOS'
+    ? movimientos
+    : movimientos.filter(m => ((m.usuario || 'Sistema').trim() || 'Sistema') === usuarioFiltrado);
+
+  const contTotal = document.getElementById('contador-mov-total');
+  if (contTotal) {
+    contTotal.textContent = `${movsVisibles.length} ${movsVisibles.length === 1 ? 'registro' : 'registros'}`;
+  }
+
   const tbody = document.getElementById('tabla-movimientos');
-  if (movimientos.length === 0) {
+  if (movsVisibles.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="${admin ? 8 : 7}" class="px-5 py-8 text-center text-xs text-blue-200">
-          No hay movimientos registrados.
+          No hay movimientos registrados para este criterio.
         </td>
       </tr>
     `;
     return;
   }
 
-  tbody.innerHTML = movimientos.map(m => `
+  tbody.innerHTML = movsVisibles.map(m => `
     <tr class="hover:bg-[#172e54]/50">
       <td class="px-5 py-3 text-xs text-blue-200 whitespace-nowrap">${m.fecha}</td>
-      <td class="px-5 py-3 text-xs font-semibold text-yellow-300 whitespace-nowrap">${m.usuario || 'Sistema'}</td>
+      <td class="px-5 py-3 whitespace-nowrap">
+        <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/40">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          ${m.usuario || 'Sistema'}
+        </span>
+      </td>
       <td class="px-5 py-3 font-medium text-white">${m.facilitador}</td>
       <td class="px-5 py-3 text-blue-100 text-xs">${m.cliente}</td>
       <td class="px-5 py-3"><span class="text-xs font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${m.segmento}</span></td>
