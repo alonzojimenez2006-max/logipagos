@@ -1,6 +1,10 @@
 import { neon } from '@neondatabase/serverless';
 import { verificarAcceso } from './auth.js';
 
+function formatearFechaHora(date = new Date()) {
+  return date.toISOString().slice(0, 16).replace('T', ' ');
+}
+
 export default async function handler(req, res) {
   if (!process.env.DATABASE_URL) {
     return res.status(500).json({ error: 'Falta configurar la variable DATABASE_URL.' });
@@ -59,16 +63,20 @@ export default async function handler(req, res) {
           RETURNING id AS db_id, codigo AS id, nombre, telefono, origen
         `;
 
+        const usuarioLog = acceso.sesion.username || 'Sistema';
         const accionLog = `Facilitador registrado (Tel: ${telefono} — Origen: ${origen})`;
-        await sql`
-          INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-          VALUES (${nombre}, 'Catálogo Maestro', 'Facilitadores', ${accionLog}, 0)
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, ${nombre}, 'Catálogo Maestro', 'Facilitadores', ${accionLog}, 0)
+          RETURNING id
         `;
 
         return res.status(201).json({
           item: nuevo,
           movimiento: {
-            fecha: new Date().toISOString().slice(0, 16).replace('T', ' '),
+            id: mov.id,
+            usuario: usuarioLog,
+            fecha: formatearFechaHora(),
             facilitador: nombre,
             cliente: 'Catálogo Maestro',
             segmento: 'Facilitadores',
@@ -95,16 +103,20 @@ export default async function handler(req, res) {
           RETURNING id AS db_id, codigo AS id, nombre, zona
         `;
 
+        const usuarioLog = acceso.sesion.username || 'Sistema';
         const accionLog = `Cliente registrado (${zona})`;
-        await sql`
-          INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-          VALUES ('Sistema', ${nombre}, 'Clientes', ${accionLog}, 0)
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, 'Sistema', ${nombre}, 'Clientes', ${accionLog}, 0)
+          RETURNING id
         `;
 
         return res.status(201).json({
           item: nuevo,
           movimiento: {
-            fecha: new Date().toISOString().slice(0, 16).replace('T', ' '),
+            id: mov.id,
+            usuario: usuarioLog,
+            fecha: formatearFechaHora(),
             facilitador: 'Sistema',
             cliente: nombre,
             segmento: 'Clientes',
@@ -131,16 +143,20 @@ export default async function handler(req, res) {
           RETURNING id AS db_id, codigo AS id, nombre, duracion
         `;
 
+        const usuarioLog = acceso.sesion.username || 'Sistema';
         const accionLog = `Acción registrada: ${nombre} (${duracion})`;
-        await sql`
-          INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-          VALUES ('Sistema', 'Catálogo Maestro', 'Formación', ${accionLog}, 0)
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, 'Sistema', 'Catálogo Maestro', 'Formación', ${accionLog}, 0)
+          RETURNING id
         `;
 
         return res.status(201).json({
           item: nuevo,
           movimiento: {
-            fecha: new Date().toISOString().slice(0, 16).replace('T', ' '),
+            id: mov.id,
+            usuario: usuarioLog,
+            fecha: formatearFechaHora(),
             facilitador: 'Sistema',
             cliente: 'Catálogo Maestro',
             segmento: 'Formación',
@@ -153,9 +169,96 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Tipo de catálogo no válido.' });
     }
 
-    res.setHeader('Allow', ['GET', 'POST']);
+    // ==================== BORRAR DE CATÁLOGOS (SOLO ADMIN) ====================
+    if (req.method === 'DELETE') {
+      const esAdmin = acceso.sesion.rol === 'superadmin' || acceso.sesion.rol === 'admin';
+      if (!esAdmin) {
+        return res.status(403).json({ error: 'Acceso denegado. Solo el administrador puede borrar registros de catálogos.' });
+      }
+
+      const urlObj = new URL(req.url, 'http://localhost');
+      const body = typeof req.body === 'string' && req.body ? JSON.parse(req.body) : (req.body || {});
+      const tipo = String(urlObj.searchParams.get('tipo') || body.tipo || '').trim();
+      const codigo = String(urlObj.searchParams.get('codigo') || body.codigo || '').trim();
+
+      if (!tipo || !codigo) {
+        return res.status(400).json({ error: 'Indique el tipo y código del elemento a eliminar.' });
+      }
+
+      let eliminado = null;
+      let segmentoLog = '';
+      let clienteLog = 'Catálogo Maestro';
+      let accionLog = '';
+      const usuarioAdmin = acceso.sesion.username || 'admin';
+
+      if (tipo === 'facilitador') {
+        const rows = await sql`
+          DELETE FROM facilitadores
+          WHERE codigo = ${codigo}
+          RETURNING codigo, nombre
+        `;
+        eliminado = rows[0] || null;
+        segmentoLog = 'Facilitadores';
+        if (eliminado) accionLog = `Facilitador eliminado por ${usuarioAdmin}: ${eliminado.nombre} (${eliminado.codigo})`;
+      } else if (tipo === 'cliente') {
+        const rows = await sql`
+          DELETE FROM clientes
+          WHERE codigo = ${codigo}
+          RETURNING codigo, nombre
+        `;
+        eliminado = rows[0] || null;
+        segmentoLog = 'Clientes';
+        if (eliminado) {
+          clienteLog = eliminado.nombre;
+          accionLog = `Cliente eliminado por ${usuarioAdmin}: ${eliminado.nombre} (${eliminado.codigo})`;
+        }
+      } else if (tipo === 'accion') {
+        const rows = await sql`
+          DELETE FROM acciones_formacion
+          WHERE codigo = ${codigo}
+          RETURNING codigo, nombre
+        `;
+        eliminado = rows[0] || null;
+        segmentoLog = 'Formación';
+        if (eliminado) accionLog = `Acción de formación eliminada por ${usuarioAdmin}: ${eliminado.nombre} (${eliminado.codigo})`;
+      } else {
+        return res.status(400).json({ error: 'Tipo de catálogo no válido.' });
+      }
+
+      if (!eliminado) {
+        return res.status(404).json({ error: `El elemento ${codigo} no existe.` });
+      }
+
+      const [mov] = await sql`
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${usuarioAdmin}, ${usuarioAdmin}, ${clienteLog}, ${segmentoLog}, ${accionLog}, 0)
+        RETURNING id
+      `;
+
+      return res.status(200).json({
+        deletedCodigo: eliminado.codigo,
+        tipo,
+        movimiento: {
+          id: mov.id,
+          usuario: usuarioAdmin,
+          fecha: formatearFechaHora(),
+          facilitador: usuarioAdmin,
+          cliente: clienteLog,
+          segmento: segmentoLog,
+          accion: accionLog,
+          monto: 0
+        }
+      });
+    }
+
+    res.setHeader('Allow', ['GET', 'POST', 'DELETE']);
     return res.status(405).json({ error: `Método ${req.method} no permitido.` });
   } catch (error) {
+    if (error && error.code === '23503') {
+      return res.status(409).json({
+        error: 'No se puede eliminar este registro porque está asociado a uno o más expedientes existentes.'
+      });
+    }
     console.error('Error en /api/catalogos:', error);
     return res.status(500).json({ error: 'Error interno al procesar catálogos.', detalle: error.message });
   }
