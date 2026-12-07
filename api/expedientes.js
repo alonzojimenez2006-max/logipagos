@@ -42,6 +42,8 @@ export default async function handler(req, res) {
     return res.status(acceso.status).json({ error: acceso.error, sistemaApagado: Boolean(acceso.sistemaApagado) });
   }
 
+  const usuarioLog = acceso.sesion.username || 'Sistema';
+
   try {
     // ==================== CONSULTAR EXPEDIENTES Y MOVIMIENTOS ====================
     if (req.method === 'GET') {
@@ -52,6 +54,7 @@ export default async function handler(req, res) {
             e.codigo,
             TO_CHAR(e.fecha_asignacion, 'YYYY-MM-DD') AS fecha_asignacion,
             e.lugar,
+            COALESCE(e.tipo_comprobante, 'general') AS tipo_comprobante,
             e.comprobante_nombre,
             e.comprobante_url,
             COALESCE(e.tasa_dolar, 0)::float AS tasa_dolar,
@@ -75,11 +78,15 @@ export default async function handler(req, res) {
             TO_CHAR(fecha_fin, 'YYYY-MM-DD') AS fecha_fin,
             datos_extra,
             costo::float AS costo,
-            estatus
+            estatus,
+            COALESCE(comprobante_nombre, '') AS comprobante_nombre,
+            COALESCE(comprobante_url, '') AS comprobante_url
           FROM expediente_segmentos
         `,
         sql`
           SELECT
+            id,
+            COALESCE(usuario, 'Sistema') AS usuario,
             TO_CHAR(fecha_hora AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS fecha,
             facilitador,
             cliente,
@@ -96,6 +103,10 @@ export default async function handler(req, res) {
       rowsSeg.forEach(s => {
         if (!segPorExp.has(s.expediente_id)) segPorExp.set(s.expediente_id, {});
         const extra = s.datos_extra || {};
+        const compBase = {
+          comprobanteNombre: s.comprobante_nombre || '',
+          comprobanteUrl: s.comprobante_url || null
+        };
 
         if (s.tipo === 'traslado') {
           segPorExp.get(s.expediente_id).traslado = {
@@ -105,7 +116,8 @@ export default async function handler(req, res) {
             fechaInicio: s.fecha_inicio || '',
             fechaFin: s.fecha_fin || '',
             costo: Number(s.costo) || 0,
-            estatus: s.estatus
+            estatus: s.estatus,
+            ...compBase
           };
         } else if (s.tipo === 'hospedaje') {
           segPorExp.get(s.expediente_id).hospedaje = {
@@ -114,7 +126,8 @@ export default async function handler(req, res) {
             fechaInicio: s.fecha_inicio || '',
             fechaFin: s.fecha_fin || '',
             costo: Number(s.costo) || 0,
-            estatus: s.estatus
+            estatus: s.estatus,
+            ...compBase
           };
         } else if (s.tipo === 'viaticos') {
           segPorExp.get(s.expediente_id).viaticos = {
@@ -123,14 +136,16 @@ export default async function handler(req, res) {
             fechaFin: s.fecha_fin || '',
             items: Array.isArray(extra.items) ? extra.items : [],
             costo: Number(s.costo) || 0,
-            estatus: s.estatus
+            estatus: s.estatus,
+            ...compBase
           };
         } else if (s.tipo === 'alimentacion') {
           segPorExp.get(s.expediente_id).alimentacion = {
             activo: true,
             dias: Array.isArray(extra.dias) ? extra.dias : [],
             costo: Number(s.costo) || 0,
-            estatus: s.estatus
+            estatus: s.estatus,
+            ...compBase
           };
         }
       });
@@ -147,13 +162,14 @@ export default async function handler(req, res) {
           cliente: e.cliente,
           lugar: e.lugar,
           tasaDolar: Number(e.tasa_dolar) || 0,
+          tipoComprobante: e.tipo_comprobante === 'apartado' ? 'apartado' : 'general',
           comprobanteNombre: e.comprobante_nombre || '',
           comprobanteUrl: e.comprobante_url || null,
           segmentos: {
-            traslado: sm.traslado || { activo: false, detalle: '', chofer: '', fechaInicio: '', fechaFin: '', costo: 0, estatus: 'Pendiente' },
-            hospedaje: sm.hospedaje || { activo: false, detalle: '', fechaInicio: '', fechaFin: '', costo: 0, estatus: 'Pendiente' },
-            viaticos: sm.viaticos || { activo: false, fechaInicio: '', fechaFin: '', items: [], costo: 0, estatus: 'Pendiente' },
-            alimentacion: sm.alimentacion || { activo: false, dias: [], costo: 0, estatus: 'Pendiente' }
+            traslado: sm.traslado || { activo: false, detalle: '', chofer: '', fechaInicio: '', fechaFin: '', costo: 0, estatus: 'Pendiente', comprobanteNombre: '', comprobanteUrl: null },
+            hospedaje: sm.hospedaje || { activo: false, detalle: '', fechaInicio: '', fechaFin: '', costo: 0, estatus: 'Pendiente', comprobanteNombre: '', comprobanteUrl: null },
+            viaticos: sm.viaticos || { activo: false, fechaInicio: '', fechaFin: '', items: [], costo: 0, estatus: 'Pendiente', comprobanteNombre: '', comprobanteUrl: null },
+            alimentacion: sm.alimentacion || { activo: false, dias: [], costo: 0, estatus: 'Pendiente', comprobanteNombre: '', comprobanteUrl: null }
           }
         };
       });
@@ -171,10 +187,13 @@ export default async function handler(req, res) {
         cliente,
         lugar,
         tasaDolar,
+        tipoComprobante = 'general',
         comprobanteNombre = '',
         comprobanteUrl = '',
         segmentos = {}
       } = body;
+
+      const modoComp = tipoComprobante === 'apartado' ? 'apartado' : 'general';
 
       if (!fechaAsignacion || !facilitador || !accion || !cliente || !lugar) {
         return res.status(400).json({ error: 'Complete todos los campos obligatorios de la asignación.' });
@@ -188,7 +207,7 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'El facilitador, cliente o acción de formación no existe en PostgreSQL.' });
       }
 
-      const tieneComprobante = Boolean(comprobanteUrl && comprobanteNombre);
+      const tieneGeneral = Boolean(comprobanteUrl && comprobanteNombre);
       for (const key of SEGMENTOS_VALIDOS) {
         const seg = segmentos[key];
         if (seg && seg.activo) {
@@ -196,8 +215,14 @@ export default async function handler(req, res) {
           if (!ESTATUS_VALIDOS.has(est)) {
             return res.status(400).json({ error: `Estatus no válido en ${key}.` });
           }
-          if (est !== 'Pendiente' && !tieneComprobante) {
-            return res.status(400).json({ error: 'Bloqueado en servidor: No se permite asignar estatus distinto a Pendiente sin Comprobante Único.' });
+          const tieneSeg = Boolean(seg.comprobanteUrl && seg.comprobanteNombre);
+          if (est !== 'Pendiente') {
+            if (modoComp === 'general' && !tieneGeneral) {
+              return res.status(400).json({ error: 'Bloqueado en servidor: Adjunte el Comprobante General para asignar un estatus distinto a Pendiente.' });
+            }
+            if (modoComp === 'apartado' && !tieneSeg) {
+              return res.status(400).json({ error: `Bloqueado en servidor: Adjunte el comprobante del apartado ${key} para cambiar su estatus.` });
+            }
           }
         }
       }
@@ -208,11 +233,11 @@ export default async function handler(req, res) {
 
       const [expInsertado] = await sql`
         INSERT INTO expedientes (
-          codigo, fecha_asignacion, facilitador_id, accion_id, cliente_id, lugar, tasa_dolar, comprobante_nombre, comprobante_url
+          codigo, fecha_asignacion, facilitador_id, accion_id, cliente_id, lugar, tasa_dolar, tipo_comprobante, comprobante_nombre, comprobante_url
         )
         VALUES (
           ${codigo}, ${fechaAsignacion}, ${facRow.id}, ${accRow.id}, ${cliRow.id}, ${lugar.trim()},
-          ${tasaFijada}, ${comprobanteNombre}, ${comprobanteUrl || ''}
+          ${tasaFijada}, ${modoComp}, ${modoComp === 'general' ? comprobanteNombre : ''}, ${modoComp === 'general' ? (comprobanteUrl || '') : ''}
         )
         RETURNING id
       `;
@@ -224,8 +249,8 @@ export default async function handler(req, res) {
         const costo = Number(t.costo) || 0;
         montoTotal += costo;
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, chofer, fecha_inicio, fecha_fin, costo, estatus)
-          VALUES (${expInsertado.id}, 'traslado', ${t.detalle || ''}, ${t.chofer || ''}, ${t.fechaInicio || null}, ${t.fechaFin || null}, ${costo}, ${t.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, chofer, fecha_inicio, fecha_fin, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expInsertado.id}, 'traslado', ${t.detalle || ''}, ${t.chofer || ''}, ${t.fechaInicio || null}, ${t.fechaFin || null}, ${costo}, ${t.estatus || 'Pendiente'}, ${modoComp === 'apartado' ? (t.comprobanteNombre || '') : ''}, ${modoComp === 'apartado' ? (t.comprobanteUrl || '') : ''})
         `;
       }
 
@@ -234,8 +259,8 @@ export default async function handler(req, res) {
         const costo = Number(h.costo) || 0;
         montoTotal += costo;
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, fecha_inicio, fecha_fin, costo, estatus)
-          VALUES (${expInsertado.id}, 'hospedaje', ${h.detalle || ''}, ${h.fechaInicio || null}, ${h.fechaFin || null}, ${costo}, ${h.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, fecha_inicio, fecha_fin, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expInsertado.id}, 'hospedaje', ${h.detalle || ''}, ${h.fechaInicio || null}, ${h.fechaFin || null}, ${costo}, ${h.estatus || 'Pendiente'}, ${modoComp === 'apartado' ? (h.comprobanteNombre || '') : ''}, ${modoComp === 'apartado' ? (h.comprobanteUrl || '') : ''})
         `;
       }
 
@@ -245,8 +270,8 @@ export default async function handler(req, res) {
         montoTotal += costo;
         const extraJson = JSON.stringify({ items: Array.isArray(v.items) ? v.items : [] });
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, fecha_inicio, fecha_fin, datos_extra, costo, estatus)
-          VALUES (${expInsertado.id}, 'viaticos', ${v.fechaInicio || null}, ${v.fechaFin || null}, ${extraJson}::jsonb, ${costo}, ${v.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, fecha_inicio, fecha_fin, datos_extra, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expInsertado.id}, 'viaticos', ${v.fechaInicio || null}, ${v.fechaFin || null}, ${extraJson}::jsonb, ${costo}, ${v.estatus || 'Pendiente'}, ${modoComp === 'apartado' ? (v.comprobanteNombre || '') : ''}, ${modoComp === 'apartado' ? (v.comprobanteUrl || '') : ''})
         `;
       }
 
@@ -256,16 +281,18 @@ export default async function handler(req, res) {
         montoTotal += costo;
         const extraJson = JSON.stringify({ dias: Array.isArray(a.dias) ? a.dias : [] });
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, datos_extra, costo, estatus)
-          VALUES (${expInsertado.id}, 'alimentacion', ${extraJson}::jsonb, ${costo}, ${a.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, datos_extra, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expInsertado.id}, 'alimentacion', ${extraJson}::jsonb, ${costo}, ${a.estatus || 'Pendiente'}, ${modoComp === 'apartado' ? (a.comprobanteNombre || '') : ''}, ${modoComp === 'apartado' ? (a.comprobanteUrl || '') : ''})
         `;
       }
 
       const tasaTxt = tasaFijada > 0 ? ` | Tasa: Bs ${tasaFijada.toFixed(2)}` : '';
-      const accionLog = `Registro creado (${codigo} | Lugar: ${lugar.trim()}${tasaTxt}${comprobanteNombre ? ' | Con comprobante único' : ''}) — ${accRow.nombre}`;
-      await sql`
-        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-        VALUES (${facRow.nombre}, ${cliRow.nombre}, 'Operación', ${accionLog}, ${montoTotal})
+      const modoTxt = modoComp === 'apartado' ? ' | Comp: Por Apartado' : ' | Comp: General';
+      const accionLog = `Registro creado (${codigo} | Lugar: ${lugar.trim()}${tasaTxt}${modoTxt}) — ${accRow.nombre}`;
+      const [mov] = await sql`
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${usuarioLog}, ${facRow.nombre}, ${cliRow.nombre}, 'Operación', ${accionLog}, ${montoTotal})
+        RETURNING id
       `;
 
       return res.status(201).json({
@@ -279,11 +306,14 @@ export default async function handler(req, res) {
           cliente: cliRow.nombre,
           lugar: lugar.trim(),
           tasaDolar: tasaFijada,
-          comprobanteNombre,
-          comprobanteUrl: comprobanteUrl || null,
+          tipoComprobante: modoComp,
+          comprobanteNombre: modoComp === 'general' ? comprobanteNombre : '',
+          comprobanteUrl: modoComp === 'general' ? (comprobanteUrl || null) : null,
           segmentos
         },
         movimiento: {
+          id: mov.id,
+          usuario: usuarioLog,
           fecha: formatearFechaHora(),
           facilitador: facRow.nombre,
           cliente: cliRow.nombre,
@@ -305,6 +335,7 @@ export default async function handler(req, res) {
         cliente,
         lugar,
         tasaDolar,
+        tipoComprobante,
         comprobanteNombre,
         comprobanteUrl,
         segmentos = {}
@@ -315,7 +346,7 @@ export default async function handler(req, res) {
       }
 
       const [expActual] = await sql`
-        SELECT id, codigo, tasa_dolar::float AS tasa_dolar, comprobante_nombre, comprobante_url
+        SELECT id, codigo, tasa_dolar::float AS tasa_dolar, COALESCE(tipo_comprobante, 'general') AS tipo_comprobante, comprobante_nombre, comprobante_url
         FROM expedientes
         WHERE codigo = ${codigo}
         LIMIT 1
@@ -333,24 +364,41 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'El facilitador, cliente o acción de formación no existe en PostgreSQL.' });
       }
 
+      const modoComp = tipoComprobante === 'apartado' ? 'apartado' : (tipoComprobante === 'general' ? 'general' : expActual.tipo_comprobante);
       const finalCompNombre = comprobanteNombre !== undefined ? comprobanteNombre : expActual.comprobante_nombre;
       const finalCompUrl = comprobanteUrl !== undefined ? comprobanteUrl : expActual.comprobante_url;
-      const tieneComprobante = Boolean(finalCompUrl && finalCompNombre);
+      const tieneGeneral = Boolean(finalCompUrl && finalCompNombre);
+
+      // Cargar comprobantes actuales de segmentos para preservarlos si no se reemplazan
+      const segsPrevios = await sql`
+        SELECT tipo, COALESCE(comprobante_nombre, '') AS comprobante_nombre, COALESCE(comprobante_url, '') AS comprobante_url
+        FROM expediente_segmentos
+        WHERE expediente_id = ${expActual.id}
+      `;
+      const mapPrevComp = new Map(segsPrevios.map(s => [s.tipo, { nombre: s.comprobante_nombre, url: s.comprobante_url }]));
 
       for (const key of SEGMENTOS_VALIDOS) {
         const seg = segmentos[key];
         if (seg && seg.activo) {
+          const prevC = mapPrevComp.get(key) || { nombre: '', url: '' };
+          if (seg.comprobanteNombre === undefined) seg.comprobanteNombre = prevC.nombre;
+          if (seg.comprobanteUrl === undefined) seg.comprobanteUrl = prevC.url;
+
           const est = seg.estatus || 'Pendiente';
           if (!ESTATUS_VALIDOS.has(est)) {
             return res.status(400).json({ error: `Estatus no válido en ${key}.` });
           }
-          if (est !== 'Pendiente' && !tieneComprobante) {
-            return res.status(400).json({ error: 'Bloqueado en servidor: No se permite asignar estatus distinto a Pendiente sin Comprobante Único.' });
+          if (est !== 'Pendiente') {
+            if (modoComp === 'general' && !tieneGeneral) {
+              return res.status(400).json({ error: 'Bloqueado en servidor: Adjunte el Comprobante General.' });
+            }
+            if (modoComp === 'apartado' && !(seg.comprobanteUrl && seg.comprobanteNombre)) {
+              return res.status(400).json({ error: `Bloqueado en servidor: Adjunte el comprobante del apartado ${key}.` });
+            }
           }
         }
       }
 
-      // Conserva la tasa original del expediente salvo que se haya especificado una nueva explícitamente
       const numTasa = Number(tasaDolar);
       const tasaFinal = (Number.isFinite(numTasa) && numTasa > 0) ? numTasa : Number(expActual.tasa_dolar || 0);
 
@@ -363,6 +411,7 @@ export default async function handler(req, res) {
           cliente_id = ${cliRow.id},
           lugar = ${lugar.trim()},
           tasa_dolar = ${tasaFinal},
+          tipo_comprobante = ${modoComp},
           comprobante_nombre = ${finalCompNombre || ''},
           comprobante_url = ${finalCompUrl || ''}
         WHERE id = ${expActual.id}
@@ -377,8 +426,8 @@ export default async function handler(req, res) {
         const costo = Number(t.costo) || 0;
         montoTotal += costo;
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, chofer, fecha_inicio, fecha_fin, costo, estatus)
-          VALUES (${expActual.id}, 'traslado', ${t.detalle || ''}, ${t.chofer || ''}, ${t.fechaInicio || null}, ${t.fechaFin || null}, ${costo}, ${t.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, chofer, fecha_inicio, fecha_fin, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expActual.id}, 'traslado', ${t.detalle || ''}, ${t.chofer || ''}, ${t.fechaInicio || null}, ${t.fechaFin || null}, ${costo}, ${t.estatus || 'Pendiente'}, ${t.comprobanteNombre || ''}, ${t.comprobanteUrl || ''})
         `;
       }
 
@@ -387,8 +436,8 @@ export default async function handler(req, res) {
         const costo = Number(h.costo) || 0;
         montoTotal += costo;
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, fecha_inicio, fecha_fin, costo, estatus)
-          VALUES (${expActual.id}, 'hospedaje', ${h.detalle || ''}, ${h.fechaInicio || null}, ${h.fechaFin || null}, ${costo}, ${h.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, detalle, fecha_inicio, fecha_fin, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expActual.id}, 'hospedaje', ${h.detalle || ''}, ${h.fechaInicio || null}, ${h.fechaFin || null}, ${costo}, ${h.estatus || 'Pendiente'}, ${h.comprobanteNombre || ''}, ${h.comprobanteUrl || ''})
         `;
       }
 
@@ -398,8 +447,8 @@ export default async function handler(req, res) {
         montoTotal += costo;
         const extraJson = JSON.stringify({ items: Array.isArray(v.items) ? v.items : [] });
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, fecha_inicio, fecha_fin, datos_extra, costo, estatus)
-          VALUES (${expActual.id}, 'viaticos', ${v.fechaInicio || null}, ${v.fechaFin || null}, ${extraJson}::jsonb, ${costo}, ${v.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, fecha_inicio, fecha_fin, datos_extra, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expActual.id}, 'viaticos', ${v.fechaInicio || null}, ${v.fechaFin || null}, ${extraJson}::jsonb, ${costo}, ${v.estatus || 'Pendiente'}, ${v.comprobanteNombre || ''}, ${v.comprobanteUrl || ''})
         `;
       }
 
@@ -409,15 +458,16 @@ export default async function handler(req, res) {
         montoTotal += costo;
         const extraJson = JSON.stringify({ dias: Array.isArray(a.dias) ? a.dias : [] });
         await sql`
-          INSERT INTO expediente_segmentos (expediente_id, tipo, datos_extra, costo, estatus)
-          VALUES (${expActual.id}, 'alimentacion', ${extraJson}::jsonb, ${costo}, ${a.estatus || 'Pendiente'})
+          INSERT INTO expediente_segmentos (expediente_id, tipo, datos_extra, costo, estatus, comprobante_nombre, comprobante_url)
+          VALUES (${expActual.id}, 'alimentacion', ${extraJson}::jsonb, ${costo}, ${a.estatus || 'Pendiente'}, ${a.comprobanteNombre || ''}, ${a.comprobanteUrl || ''})
         `;
       }
 
       const accionLog = `Expediente editado (${codigo} | Lugar: ${lugar.trim()}) — ${accRow.nombre}`;
-      await sql`
-        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-        VALUES (${facRow.nombre}, ${cliRow.nombre}, 'Edición', ${accionLog}, ${montoTotal})
+      const [mov] = await sql`
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${usuarioLog}, ${facRow.nombre}, ${cliRow.nombre}, 'Edición', ${accionLog}, ${montoTotal})
+        RETURNING id
       `;
 
       return res.status(200).json({
@@ -431,11 +481,14 @@ export default async function handler(req, res) {
           cliente: cliRow.nombre,
           lugar: lugar.trim(),
           tasaDolar: tasaFinal,
+          tipoComprobante: modoComp,
           comprobanteNombre: finalCompNombre || '',
           comprobanteUrl: finalCompUrl || null,
           segmentos
         },
         movimiento: {
+          id: mov.id,
+          usuario: usuarioLog,
           fecha: formatearFechaHora(),
           facilitador: facRow.nombre,
           cliente: cliRow.nombre,
@@ -446,7 +499,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // ==================== ACTUALIZAR COMPROBANTE ÚNICO O ESTATUS ====================
+    // ==================== ACTUALIZAR COMPROBANTE (GENERAL O POR APARTADO) O ESTATUS ====================
     if (req.method === 'PATCH') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
       const { codigo, operacion } = body;
@@ -459,6 +512,7 @@ export default async function handler(req, res) {
         SELECT
           e.id,
           e.codigo,
+          COALESCE(e.tipo_comprobante, 'general') AS tipo_comprobante,
           e.comprobante_nombre,
           e.comprobante_url,
           f.nombre AS facilitador,
@@ -474,6 +528,7 @@ export default async function handler(req, res) {
         return res.status(404).json({ error: `Expediente ${codigo} no encontrado.` });
       }
 
+      // 1. Subir Comprobante General
       if (operacion === 'comprobante') {
         const { comprobanteNombre, comprobanteUrl } = body;
         if (!comprobanteNombre || !comprobanteUrl) {
@@ -492,16 +547,19 @@ export default async function handler(req, res) {
           WHERE expediente_id = ${exp.id}
         `;
 
-        const accionLog = `Comprobante único adjuntado en ${exp.codigo} (${comprobanteNombre})`;
-        await sql`
-          INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-          VALUES (${exp.facilitador}, ${exp.cliente}, 'Operación', ${accionLog}, ${total_op})
+        const accionLog = `Comprobante general adjuntado en ${exp.codigo} (${comprobanteNombre})`;
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, ${exp.facilitador}, ${exp.cliente}, 'Operación', ${accionLog}, ${total_op})
+          RETURNING id
         `;
 
         return res.status(200).json({
           comprobanteNombre,
           comprobanteUrl,
           movimiento: {
+            id: mov.id,
+            usuario: usuarioLog,
             fecha: formatearFechaHora(),
             facilitador: exp.facilitador,
             cliente: exp.cliente,
@@ -512,21 +570,15 @@ export default async function handler(req, res) {
         });
       }
 
-      if (operacion === 'estatus') {
-        const { segKey, nuevoEstatus } = body;
-
-        if (!SEGMENTOS_VALIDOS.has(segKey) || !ESTATUS_VALIDOS.has(nuevoEstatus)) {
-          return res.status(400).json({ error: 'Segmento o estatus no válido.' });
-        }
-
-        if (nuevoEstatus !== 'Pendiente' && !exp.comprobante_url) {
-          return res.status(400).json({
-            error: `Acción denegada en servidor: Suba primero el Comprobante Único de la operación ${exp.codigo}.`
-          });
+      // 2. Subir Comprobante por Apartado
+      if (operacion === 'comprobante_segmento') {
+        const { segKey, comprobanteNombre, comprobanteUrl } = body;
+        if (!SEGMENTOS_VALIDOS.has(segKey) || !comprobanteNombre || !comprobanteUrl) {
+          return res.status(400).json({ error: 'Segmento o datos de comprobante incompletos.' });
         }
 
         const [segActual] = await sql`
-          SELECT id, estatus, costo::float AS costo
+          SELECT id, costo::float AS costo
           FROM expediente_segmentos
           WHERE expediente_id = ${exp.id} AND tipo = ${segKey}
           LIMIT 1
@@ -538,6 +590,69 @@ export default async function handler(req, res) {
 
         await sql`
           UPDATE expediente_segmentos
+          SET comprobante_nombre = ${comprobanteNombre}, comprobante_url = ${comprobanteUrl}
+          WHERE id = ${segActual.id}
+        `;
+
+        const nombreSeg = segKey.charAt(0).toUpperCase() + segKey.slice(1);
+        const accionLog = `Comprobante de ${nombreSeg} adjuntado en ${exp.codigo} (${comprobanteNombre})`;
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, ${exp.facilitador}, ${exp.cliente}, ${nombreSeg}, ${accionLog}, ${segActual.costo})
+          RETURNING id
+        `;
+
+        return res.status(200).json({
+          segKey,
+          comprobanteNombre,
+          comprobanteUrl,
+          movimiento: {
+            id: mov.id,
+            usuario: usuarioLog,
+            fecha: formatearFechaHora(),
+            facilitador: exp.facilitador,
+            cliente: exp.cliente,
+            segmento: nombreSeg,
+            accion: accionLog,
+            monto: segActual.costo
+          }
+        });
+      }
+
+      // 3. Cambiar estatus de segmento
+      if (operacion === 'estatus') {
+        const { segKey, nuevoEstatus } = body;
+
+        if (!SEGMENTOS_VALIDOS.has(segKey) || !ESTATUS_VALIDOS.has(nuevoEstatus)) {
+          return res.status(400).json({ error: 'Segmento o estatus no válido.' });
+        }
+
+        const [segActual] = await sql`
+          SELECT id, estatus, costo::float AS costo, COALESCE(comprobante_url, '') AS comprobante_url
+          FROM expediente_segmentos
+          WHERE expediente_id = ${exp.id} AND tipo = ${segKey}
+          LIMIT 1
+        `;
+
+        if (!segActual) {
+          return res.status(404).json({ error: `El apartado ${segKey} no está activo en ${exp.codigo}.` });
+        }
+
+        if (nuevoEstatus !== 'Pendiente') {
+          if (exp.tipo_comprobante === 'apartado' && !segActual.comprobante_url) {
+            return res.status(400).json({
+              error: `Acción denegada en servidor: Suba primero el comprobante del apartado ${segKey} en ${exp.codigo}.`
+            });
+          }
+          if (exp.tipo_comprobante !== 'apartado' && !exp.comprobante_url) {
+            return res.status(400).json({
+              error: `Acción denegada en servidor: Suba primero el Comprobante General de la operación ${exp.codigo}.`
+            });
+          }
+        }
+
+        await sql`
+          UPDATE expediente_segmentos
           SET estatus = ${nuevoEstatus}
           WHERE id = ${segActual.id}
         `;
@@ -545,15 +660,18 @@ export default async function handler(req, res) {
         const nombreSeg = segKey.charAt(0).toUpperCase() + segKey.slice(1);
         const accionLog = `Cambio de estatus (${exp.codigo}): ${segActual.estatus} → ${nuevoEstatus}`;
 
-        await sql`
-          INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-          VALUES (${exp.facilitador}, ${exp.cliente}, ${nombreSeg}, ${accionLog}, ${segActual.costo})
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, ${exp.facilitador}, ${exp.cliente}, ${nombreSeg}, ${accionLog}, ${segActual.costo})
+          RETURNING id
         `;
 
         return res.status(200).json({
           segKey,
           estatus: nuevoEstatus,
           movimiento: {
+            id: mov.id,
+            usuario: usuarioLog,
             fecha: formatearFechaHora(),
             facilitador: exp.facilitador,
             cliente: exp.cliente,
@@ -567,17 +685,37 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Operación PATCH no reconocida.' });
     }
 
-    // ==================== BORRAR EXPEDIENTE (SOLO ADMIN) ====================
+    // ==================== BORRAR EXPEDIENTE O MOVIMIENTO (SOLO ADMIN) ====================
     if (req.method === 'DELETE') {
       const esAdmin = acceso.sesion.rol === 'superadmin' || acceso.sesion.rol === 'admin';
       if (!esAdmin) {
-        return res.status(403).json({ error: 'Acceso denegado. Solo el administrador puede borrar controles por facilitador.' });
+        return res.status(403).json({ error: 'Acceso denegado. Solo el administrador puede eliminar registros.' });
       }
 
       const urlObj = new URL(req.url, 'http://localhost');
       const body = typeof req.body === 'string' && req.body ? JSON.parse(req.body) : (req.body || {});
-      const codigo = String(urlObj.searchParams.get('codigo') || body.codigo || '').trim();
+      const tipo = String(urlObj.searchParams.get('tipo') || body.tipo || 'expediente').trim();
 
+      if (tipo === 'movimiento') {
+        const movId = Number(urlObj.searchParams.get('id') || body.id);
+        if (!movId) {
+          return res.status(400).json({ error: 'Indique el ID del movimiento a eliminar.' });
+        }
+
+        const [eliminado] = await sql`
+          DELETE FROM movimientos
+          WHERE id = ${movId}
+          RETURNING id
+        `;
+
+        if (!eliminado) {
+          return res.status(404).json({ error: 'El movimiento indicado no existe.' });
+        }
+
+        return res.status(200).json({ deletedId: eliminado.id });
+      }
+
+      const codigo = String(urlObj.searchParams.get('codigo') || body.codigo || '').trim();
       if (!codigo) {
         return res.status(400).json({ error: 'Indique el código del expediente a eliminar.' });
       }
@@ -608,15 +746,18 @@ export default async function handler(req, res) {
 
       await sql`DELETE FROM expedientes WHERE id = ${exp.id}`;
 
-      const accionLog = `Expediente eliminado por ${acceso.sesion.username || 'admin'} (${exp.codigo} | Lugar: ${exp.lugar})`;
-      await sql`
-        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-        VALUES (${exp.facilitador}, ${exp.cliente}, 'Eliminación', ${accionLog}, ${total_op})
+      const accionLog = `Expediente eliminado por ${usuarioLog} (${exp.codigo} | Lugar: ${exp.lugar})`;
+      const [mov] = await sql`
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${usuarioLog}, ${exp.facilitador}, ${exp.cliente}, 'Eliminación', ${accionLog}, ${total_op})
+        RETURNING id
       `;
 
       return res.status(200).json({
         deletedCodigo: exp.codigo,
         movimiento: {
+          id: mov.id,
+          usuario: usuarioLog,
           fecha: formatearFechaHora(),
           facilitador: exp.facilitador,
           cliente: exp.cliente,
