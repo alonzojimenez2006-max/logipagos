@@ -90,8 +90,8 @@ export default async function handler(req, res) {
       `;
 
       await sql`
-        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-        VALUES (${sesion.username}, 'Administración', 'Usuarios', ${`Usuario creado: ${username} (${nombreCompleto} — Rol: ${rol})`}, 0)
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${sesion.username}, ${sesion.username}, 'Administración', 'Usuarios', ${`Usuario creado: ${username} (${nombreCompleto} — Rol: ${rol})`}, 0)
       `;
 
       return res.status(201).json({ usuario: nuevo });
@@ -182,8 +182,8 @@ export default async function handler(req, res) {
       }
 
       await sql`
-        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-        VALUES (${sesion.username}, 'Administración', 'Usuarios', ${`Usuario eliminado: ${eliminado.username} (${eliminado.nombre_completo})`}, 0)
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${sesion.username}, ${sesion.username}, 'Administración', 'Usuarios', ${`Usuario eliminado: ${eliminado.username} (${eliminado.nombre_completo})`}, 0)
       `;
 
       return res.status(200).json({ deletedId: eliminado.id, username: eliminado.username });
