@@ -13,7 +13,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    // ==================== CONSULTAR TASA VIGENTE E HISTORIAL ====================
     if (req.method === 'GET') {
       const tasas = await sql`
         SELECT
@@ -30,7 +29,6 @@ export default async function handler(req, res) {
       return res.status(200).json({ tasaActual, tasas });
     }
 
-    // ==================== REGISTRAR TASA POR DÍA ====================
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
       const fecha = String(body.fecha || '').trim();
@@ -55,17 +53,21 @@ export default async function handler(req, res) {
           TO_CHAR(actualizado_en AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS actualizado_en
       `;
 
+      const usuarioLog = acceso.sesion.username || 'Sistema';
       const accionLog = `Tasa del dólar registrada para ${fecha}: Bs ${tasa.toFixed(2)} / $`;
-      await sql`
-        INSERT INTO movimientos (facilitador, cliente, segmento, accion, monto)
-        VALUES (${acceso.sesion.username || 'Sistema'}, 'Tasa de Cambio', 'Tasa USD', ${accionLog}, 0)
+      const [mov] = await sql`
+        INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+        VALUES (${usuarioLog}, ${usuarioLog}, 'Tasa de Cambio', 'Tasa USD', ${accionLog}, 0)
+        RETURNING id
       `;
 
       return res.status(201).json({
         tasa: guardada,
         movimiento: {
+          id: mov.id,
+          usuario: usuarioLog,
           fecha: new Date().toISOString().slice(0, 16).replace('T', ' '),
-          facilitador: acceso.sesion.username || 'Sistema',
+          facilitador: usuarioLog,
           cliente: 'Tasa de Cambio',
           segmento: 'Tasa USD',
           accion: accionLog,
