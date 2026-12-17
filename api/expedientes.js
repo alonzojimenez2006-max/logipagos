@@ -50,7 +50,12 @@ function normalizarListaSegmentos(body) {
         comprobanteUrl: s.comprobanteUrl,
         esCredito: Boolean(s.esCredito),
         proveedorCreditoId: s.esCredito && s.proveedorCreditoId ? Number(s.proveedorCreditoId) : null,
-        montoAbonado: Number(s.montoAbonado) || 0
+        montoAbonado: Number(s.montoAbonado) || 0,
+        fechaDia: s.fechaDia || '',
+        facilitadorDia: s.facilitadorDia || '',
+        accionDia: s.accionDia || '',
+        clienteDia: s.clienteDia || '',
+        lugarDia: s.lugarDia || ''
       }));
   }
 
@@ -75,7 +80,12 @@ function normalizarListaSegmentos(body) {
         comprobanteUrl: s.comprobanteUrl,
         esCredito: Boolean(s.esCredito),
         proveedorCreditoId: s.esCredito && s.proveedorCreditoId ? Number(s.proveedorCreditoId) : null,
-        montoAbonado: Number(s.montoAbonado) || 0
+        montoAbonado: Number(s.montoAbonado) || 0,
+        fechaDia: s.fechaDia || '',
+        facilitadorDia: s.facilitadorDia || '',
+        accionDia: s.accionDia || '',
+        clienteDia: s.clienteDia || '',
+        lugarDia: s.lugarDia || ''
       });
     }
   }
@@ -196,7 +206,12 @@ export default async function handler(req, res) {
           esCredito: Boolean(s.es_credito),
           proveedorCreditoId: s.proveedor_credito_id || null,
           proveedorCreditoNombre: s.proveedor_credito_nombre || '',
-          montoAbonado: Number(s.monto_abonado) || 0
+          montoAbonado: Number(s.monto_abonado) || 0,
+          fechaDia: extra.fechaDia || '',
+          facilitadorDia: extra.facilitadorDia || '',
+          accionDia: extra.accionDia || '',
+          clienteDia: extra.clienteDia || '',
+          lugarDia: extra.lugarDia || ''
         });
       });
 
@@ -268,12 +283,12 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: `Seleccione el proveedor de crédito para ${seg.tipo} (Día ${seg.diaNumero}).` });
         }
         const tieneSeg = Boolean(seg.comprobanteUrl && seg.comprobanteNombre);
-        if (seg.estatus !== 'Pendiente') {
+        if (seg.estatus === 'Pagado') {
           if (modoComp === 'general' && !tieneGeneral) {
-            return res.status(400).json({ error: 'Bloqueado en servidor: Adjunte el Comprobante General para asignar un estatus distinto a Pendiente.' });
+            return res.status(400).json({ error: 'Bloqueado en servidor: Adjunte el Comprobante General para marcar un apartado como Pagado.' });
           }
           if (modoComp === 'apartado' && !tieneSeg) {
-            return res.status(400).json({ error: `Bloqueado en servidor: Adjunte el comprobante de ${seg.tipo} (Día ${seg.diaNumero}).` });
+            return res.status(400).json({ error: `Bloqueado en servidor: Adjunte el comprobante de ${seg.tipo} (Día ${seg.diaNumero}) para marcarlo como Pagado.` });
           }
         }
       }
@@ -293,7 +308,6 @@ export default async function handler(req, res) {
         RETURNING id
       `;
 
-      // Mapa de nombres de proveedores de crédito para devolverlos en la respuesta
       const provRows = await sql`SELECT id, nombre FROM proveedores_credito`;
       const provMap = new Map(provRows.map(p => [p.id, p.nombre]));
 
@@ -303,9 +317,16 @@ export default async function handler(req, res) {
       for (const seg of listaSegmentos) {
         const costo = Number(seg.costo) || 0;
         montoTotal += costo;
-        const extraJson = seg.tipo === 'viaticos'
-          ? JSON.stringify({ items: seg.items || [] })
-          : (seg.tipo === 'alimentacion' ? JSON.stringify({ dias: seg.dias || [] }) : JSON.stringify({}));
+        const extraObj = {
+          fechaDia: seg.fechaDia || fechaAsignacion || '',
+          facilitadorDia: seg.facilitadorDia || facRow.nombre || '',
+          accionDia: seg.accionDia || accRow.nombre || '',
+          clienteDia: seg.clienteDia || cliRow.nombre || '',
+          lugarDia: seg.lugarDia || lugar.trim() || ''
+        };
+        if (seg.tipo === 'viaticos') extraObj.items = seg.items || [];
+        if (seg.tipo === 'alimentacion') extraObj.dias = seg.dias || [];
+        const extraJson = JSON.stringify(extraObj);
 
         const compNom = modoComp === 'apartado' ? (seg.comprobanteNombre || '') : '';
         const compUrl = modoComp === 'apartado' ? (seg.comprobanteUrl || '') : '';
@@ -451,12 +472,12 @@ export default async function handler(req, res) {
         if (seg.esCredito && !seg.proveedorCreditoId) {
           return res.status(400).json({ error: `Seleccione el proveedor de crédito para ${seg.tipo} (Día ${seg.diaNumero}).` });
         }
-        if (seg.estatus !== 'Pendiente') {
+        if (seg.estatus === 'Pagado') {
           if (modoComp === 'general' && !tieneGeneral) {
-            return res.status(400).json({ error: 'Bloqueado en servidor: Adjunte el Comprobante General.' });
+            return res.status(400).json({ error: 'Bloqueado en servidor: Adjunte el Comprobante General para marcar como Pagado.' });
           }
           if (modoComp === 'apartado' && !(seg.comprobanteUrl && seg.comprobanteNombre)) {
-            return res.status(400).json({ error: `Bloqueado en servidor: Adjunte el comprobante de ${seg.tipo} (Día ${seg.diaNumero}).` });
+            return res.status(400).json({ error: `Bloqueado en servidor: Adjunte el comprobante de ${seg.tipo} (Día ${seg.diaNumero}) para marcarlo como Pagado.` });
           }
         }
       }
@@ -491,9 +512,16 @@ export default async function handler(req, res) {
       for (const seg of listaSegmentos) {
         const costo = Number(seg.costo) || 0;
         montoTotal += costo;
-        const extraJson = seg.tipo === 'viaticos'
-          ? JSON.stringify({ items: seg.items || [] })
-          : (seg.tipo === 'alimentacion' ? JSON.stringify({ dias: seg.dias || [] }) : JSON.stringify({}));
+        const extraObj = {
+          fechaDia: seg.fechaDia || fechaAsignacion || '',
+          facilitadorDia: seg.facilitadorDia || facRow.nombre || '',
+          accionDia: seg.accionDia || accRow.nombre || '',
+          clienteDia: seg.clienteDia || cliRow.nombre || '',
+          lugarDia: seg.lugarDia || lugar.trim() || ''
+        };
+        if (seg.tipo === 'viaticos') extraObj.items = seg.items || [];
+        if (seg.tipo === 'alimentacion') extraObj.dias = seg.dias || [];
+        const extraJson = JSON.stringify(extraObj);
 
         const [insSeg] = await sql`
           INSERT INTO expediente_segmentos (
@@ -719,15 +747,15 @@ export default async function handler(req, res) {
           return res.status(404).json({ error: `El apartado solicitado no está activo en ${exp.codigo}.` });
         }
 
-        if (nuevoEstatus !== 'Pendiente') {
+        if (nuevoEstatus === 'Pagado') {
           if (exp.tipo_comprobante === 'apartado' && !segActual.comprobante_url) {
             return res.status(400).json({
-              error: `Acción denegada en servidor: Suba primero el comprobante de ${segActual.tipo} (Día ${segActual.dia_numero}) en ${exp.codigo}.`
+              error: `Acción denegada en servidor: Suba primero el comprobante de ${segActual.tipo} (Día ${segActual.dia_numero}) en ${exp.codigo} para marcarlo como Pagado.`
             });
           }
           if (exp.tipo_comprobante !== 'apartado' && !exp.comprobante_url) {
             return res.status(400).json({
-              error: `Acción denegada en servidor: Suba primero el Comprobante General de la operación ${exp.codigo}.`
+              error: `Acción denegada en servidor: Suba primero el Comprobante General de la operación ${exp.codigo} para marcarlo como Pagado.`
             });
           }
         }
