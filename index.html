@@ -612,10 +612,10 @@
     <section id="view-catalogos" class="hidden space-y-6">
       <div>
         <h2 class="text-xl font-bold text-white">Registro y Precarga de Catálogos</h2>
-        <p class="text-sm text-blue-200">Administre los facilitadores (con teléfono y ubicación/origen), clientes y acciones de formación disponibles.</p>
+        <p class="text-sm text-blue-200">Administre los facilitadores, clientes, acciones de formación y proveedores de crédito disponibles.</p>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div class="card p-5 space-y-4 border-t-4 border-t-yellow-400 flex flex-col">
           <div>
             <h3 class="font-bold text-white">Facilitadores</h3>
@@ -683,6 +683,46 @@
             </button>
           </form>
           <div class="divide-y divide-[#1e3a6e] overflow-y-auto max-h-80 flex-1" id="lista-cat-acciones"></div>
+        </div>
+
+        <div class="card p-5 space-y-4 border-t-4 border-t-emerald-400 flex flex-col">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-white">Crédito (Proveedores)</h3>
+              <p class="text-xs text-blue-200">Choferes, hoteles, comida y viáticos a crédito</p>
+            </div>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Crédito</span>
+          </div>
+          <form onsubmit="registrarProveedorCredito(event)" class="space-y-2.5 bg-[#0b172a] p-3.5 rounded-lg border border-[#1e3a6e]">
+            <div>
+              <label class="block text-xs font-medium text-white mb-1">Nombre / Persona o Empresa *</label>
+              <input type="text" id="cat-cred-nombre" required placeholder="Ej. Sr. José Pérez / Hotel Venetur" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white placeholder-blue-300/40 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-medium text-white mb-1">Teléfono *</label>
+                <input type="tel" id="cat-cred-tel" required placeholder="Ej. 0414-7701234" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white placeholder-blue-300/40 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-white mb-1">Servicio / Rubro *</label>
+                <select id="cat-cred-categoria" required class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                  <option value="General">General</option>
+                  <option value="Traslado">Traslado</option>
+                  <option value="Hospedaje">Hospedaje</option>
+                  <option value="Alimentación">Alimentación</option>
+                  <option value="Viáticos">Viáticos</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-white mb-1">Notas (Opcional)</label>
+              <input type="text" id="cat-cred-notas" placeholder="Ej. Pago quincenal / Datos bancarios" class="w-full rounded-lg border border-[#234580] bg-[#112240] text-white placeholder-blue-300/40 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+            </div>
+            <button type="submit" class="w-full bg-yellow-400 hover:bg-yellow-300 text-slate-950 text-xs font-bold py-2 rounded-lg transition">
+              + Registrar Proveedor de Crédito
+            </button>
+          </form>
+          <div class="divide-y divide-[#1e3a6e] overflow-y-auto max-h-80 flex-1" id="lista-cat-creditos"></div>
         </div>
       </div>
     </section>
