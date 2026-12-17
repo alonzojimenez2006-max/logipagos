@@ -7,8 +7,12 @@ const API_ENDPOINTS = {
   catalogos: '/api/catalogos',
   expedientes: '/api/expedientes',
   upload: '/api/upload',
-  tasas: '/api/tasas'
+  tasas: '/api/tasas',
+  creditos: '/api/creditos'
 };
+
+let cuentasCredito = [];
+let abonoModalSaldoMax = 0;
 
 let usuarioActual = null;
 let tasasHistorial = [];
@@ -421,19 +425,26 @@ function showToast(msg, tipo = 'info') {
 }
 
 function switchTab(tab) {
-  ['dashboard', 'registro', 'control', 'catalogos', 'movimientos'].forEach(t => {
-    document.getElementById(`view-${t}`).classList.add('hidden');
+  ['dashboard', 'registro', 'control', 'creditos', 'catalogos', 'movimientos'].forEach(t => {
+    const v = document.getElementById(`view-${t}`);
+    if (v) v.classList.add('hidden');
     const btn = document.getElementById(`nav-${t}`);
-    btn.classList.remove('tab-active');
-    btn.classList.add('tab-inactive');
+    if (btn) {
+      btn.classList.remove('tab-active');
+      btn.classList.add('tab-inactive');
+    }
   });
-  document.getElementById(`view-${tab}`).classList.remove('hidden');
+  const activeView = document.getElementById(`view-${tab}`);
+  if (activeView) activeView.classList.remove('hidden');
   const activeBtn = document.getElementById(`nav-${tab}`);
-  activeBtn.classList.remove('tab-inactive');
-  activeBtn.classList.add('tab-active');
+  if (activeBtn) {
+    activeBtn.classList.remove('tab-inactive');
+    activeBtn.classList.add('tab-active');
+  }
 
   if (tab === 'dashboard') renderDashboard();
   if (tab === 'control') renderControlFacilitadores();
+  if (tab === 'creditos') cargarYRenderizarCreditos();
   if (tab === 'catalogos') renderCatalogos();
   if (tab === 'movimientos') renderMovimientos();
 }
@@ -2173,8 +2184,4 @@ function exportarReportePDF() {
   }
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const periodo = obtenerPeriodoSeleccionado();
-  const fFac = document.getElementById('filtro-facilitador').value;
-  const fCli = document.getElementById('filtro-cliente').valu
+  const doc = new jsPDF({ orientation
