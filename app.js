@@ -35,7 +35,6 @@ function obtenerSegmentosActivos(exp) {
   return res;
 }
 
-
 function formatearBs(montoBs) {
   const val = Number(montoBs) || 0;
   return 'Bs ' + val.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -2181,4 +2180,753 @@ async function cambiarEstatusExpediente(expId, segId, segKey, diaNumero, selectE
 // ==================== EXPORTACIÓN DE REPORTE PDF DE LA SELECCIÓN ====================
 function exportarReportePDF() {
   if (!window.jspdf || !window.jspdf.jsPDF) {
-    showToast('No se pudo cargar el generador PDF.
+    showToast('No se pudo cargar el generador PDF. Verifique su conexión.', 'error');
+    return;
+  }
+
+  const seleccionados = obtenerExpedientesSeleccionados();
+  if (seleccionados.length === 0) {
+    showToast('Seleccione al menos un expediente para exportar en PDF.', 'error');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const periodo = obtenerPeriodoSeleccionado();
+  const fFac = document.getElementById('filtro-facilitador').value;
+  const fCli = document.getElementById('filtro-cliente').value;
+  const qLugar = document.getElementById('filtro-lugar').value.trim();
+
+  doc.setFillColor(10, 22, 40);
+  doc.rect(0, 0, pageWidth, 26, 'F');
+  doc.setFillColor(250, 204, 21);
+  doc.rect(0, 26, pageWidth, 1.8, 'F');
+
+  doc.setTextColor(250, 204, 21);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('LOGIPAGOS', 14, 12);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(11);
+  doc.text('REPORTE DE CONTROL LOGÍSTICO — SELECCIÓN DE OPERACIONES', 14, 19);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(191, 219, 254);
+  doc.text(`Emitido: ${obtenerFechaHoraActual()}`, pageWidth - 14, 12, { align: 'right' });
+  doc.text(`Expedientes seleccionados: ${seleccionados.length}`, pageWidth - 14, 19, { align: 'right' });
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`Período: ${periodo.etiqueta}`, 14, 35);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const filtrosTexto = [
+    `Facilitador: ${fFac === 'TODOS' ? 'Todos / Selección manual' : fFac}`,
+    `Cliente: ${fCli === 'TODOS' ? 'Todos' : fCli}`,
+    `Lugar: ${qLugar || 'Todos'}`
+  ].join('   |   ');
+  doc.text(filtrosTexto, 14, 40.5);
+
+  const statsSeg = {
+    traslado: { nombre: 'Traslado', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    hospedaje: { nombre: 'Hospedaje', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    viaticos: { nombre: 'Viáticos', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    alimentacion: { nombre: 'Alimentación', Pendiente: 0, 'En Proceso': 0, Pagado: 0 }
+  };
+
+  const filasDetalle = [];
+  const etiquetasSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+
+  seleccionados.forEach(exp => {
+    const cantDias = exp.cantidadDias || 1;
+    obtenerSegmentosActivos(exp).forEach(seg => {
+      const k = seg.tipo;
+      if (!statsSeg[k]) return;
+      statsSeg[k][seg.estatus] += Number(seg.costo) || 0;
+      const compTexto = exp.tipoComprobante === 'apartado'
+        ? (seg.comprobanteNombre ? `Apartado: ${seg.comprobanteNombre}` : 'Sin comprobante')
+        : (exp.comprobanteNombre ? `General: ${exp.comprobanteNombre}` : 'Sin comprobante');
+
+      const areaTxt = cantDias > 1
+        ? `${etiquetasSeg[k]}\n(Día ${seg.diaNumero || 1})`
+        : etiquetasSeg[k];
+
+      let detalleTxt = '';
+      if (k === 'traslado') {
+        const choferTxt = seg.chofer && seg.chofer !== 'No especificado' ? `Chofer: ${seg.chofer}` : '';
+        const fechasTxt = `${seg.fechaInicio || '-'} / ${seg.fechaFin || '-'}`;
+        detalleTxt = [seg.detalle, choferTxt, fechasTxt].filter(Boolean).join('\n');
+      } else if (k === 'hospedaje') {
+        detalleTxt = `${seg.detalle}\n${seg.fechaInicio || '-'} al ${seg.fechaFin || '-'}`;
+      } else if (k === 'viaticos') {
+        const itemsTxt = (seg.items || []).map(i => `${i.concepto} ($${Number(i.costo || 0).toFixed(2)})`).join(', ') || 'Viáticos';
+        detalleTxt = `${itemsTxt}\n${seg.fechaInicio || '-'} al ${seg.fechaFin || '-'}`;
+      } else {
+        detalleTxt = (seg.dias || []).map(d => {
+          const c = [];
+          if (d.desayuno > 0) c.push(`D:$${Number(d.desayuno).toFixed(2)}`);
+          if (d.almuerzo > 0) c.push(`A:$${Number(d.almuerzo).toFixed(2)}`);
+          if (d.cena > 0) c.push(`C:$${Number(d.cena).toFixed(2)}`);
+          return `${d.fecha} [${c.join(' ') || '$0'}]`;
+        }).join('\n');
+      }
+
+      filasDetalle.push([
+        `${exp.id}\n${exp.fechaAsignacion}`,
+        `${exp.facilitador}\n${exp.telefonoFacilitador || ''}`,
+        `${exp.cliente}\n${exp.lugar}`,
+        exp.accion || 'Sin formación',
+        areaTxt,
+        detalleTxt,
+        compTexto,
+        seg.estatus,
+        `$${Number(seg.costo || 0).toFixed(2)}`
+      ]);
+    });
+  });
+
+  let totPend = 0, totProc = 0, totPag = 0;
+  Object.values(statsSeg).forEach(s => {
+    totPend += s.Pendiente; totProc += s['En Proceso']; totPag += s.Pagado;
+  });
+  const granTotal = totPend + totProc + totPag;
+
+  const kpis = [
+    { label: 'TOTAL SELECCIÓN', val: `$${granTotal.toFixed(2)}`, bg: [241, 245, 249], border: [15, 23, 42], text: [15, 23, 42] },
+    { label: 'TOTAL PAGADO', val: `$${totPag.toFixed(2)}`, bg: [236, 253, 245], border: [16, 185, 129], text: [6, 95, 70] },
+    { label: 'EN PROCESO', val: `$${totProc.toFixed(2)}`, bg: [239, 246, 255], border: [59, 130, 246], text: [30, 64, 175] },
+    { label: 'PENDIENTE POR PAGAR', val: `$${totPend.toFixed(2)}`, bg: [255, 251, 235], border: [245, 158, 11], text: [146, 64, 14] }
+  ];
+
+  const boxW = (pageWidth - 28 - 12) / 4;
+  kpis.forEach((k, idx) => {
+    const x = 14 + idx * (boxW + 4);
+    doc.setFillColor(...k.bg);
+    doc.setDrawColor(...k.border);
+    doc.roundedRect(x, 45, boxW, 15, 2, 2, 'FD');
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...k.text);
+    doc.text(k.label, x + 4, 50.5);
+    doc.setFontSize(11);
+    doc.text(k.val, x + 4, 57);
+  });
+
+  const bodyResumen = Object.values(statsSeg).map(s => {
+    const sub = s.Pendiente + s['En Proceso'] + s.Pagado;
+    return [
+      s.nombre,
+      `$${s.Pendiente.toFixed(2)}`,
+      `$${s['En Proceso'].toFixed(2)}`,
+      `$${s.Pagado.toFixed(2)}`,
+      `$${sub.toFixed(2)}`
+    ];
+  });
+  bodyResumen.push([
+    'TOTAL CONSOLIDADO',
+    `$${totPend.toFixed(2)}`,
+    `$${totProc.toFixed(2)}`,
+    `$${totPag.toFixed(2)}`,
+    `$${granTotal.toFixed(2)}`
+  ]);
+
+  doc.autoTable({
+    startY: 65,
+    head: [['Segmento Logístico', 'Pendiente', 'En Proceso', 'Pagado', 'Total Área']],
+    body: bodyResumen,
+    theme: 'grid',
+    styles: { fontSize: 8, cellPadding: 2.3 },
+    headStyles: { fillColor: [17, 34, 64], textColor: [250, 204, 21], fontStyle: 'bold' },
+    columnStyles: {
+      1: { halign: 'right' },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right', fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.row.index === bodyResumen.length - 1) {
+        data.cell.styles.fillColor = [241, 245, 249];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    }
+  });
+
+  doc.autoTable({
+    startY: doc.lastAutoTable.finalY + 7,
+    head: [['Expediente', 'Facilitador', 'Cliente / Lugar', 'Formación', 'Área', 'Detalle', 'Comprobante', 'Estatus', 'Costo']],
+    body: filasDetalle,
+    theme: 'striped',
+    styles: { fontSize: 7.2, cellPadding: 2.1, valign: 'middle' },
+    headStyles: { fillColor: [10, 22, 40], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: {
+      0: { cellWidth: 21 },
+      1: { cellWidth: 30 },
+      2: { cellWidth: 29 },
+      3: { cellWidth: 40, fontStyle: 'bold', textColor: [17, 34, 64], fillColor: [254, 249, 195] },
+      4: { cellWidth: 20, fontStyle: 'bold' },
+      5: { cellWidth: 'auto' },
+      6: { cellWidth: 30 },
+      7: { cellWidth: 19, halign: 'center', fontStyle: 'bold' },
+      8: { cellWidth: 19, halign: 'right', fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head' && data.column.index === 3) {
+        data.cell.styles.textColor = [250, 204, 21];
+      }
+      if (data.section === 'body' && data.column.index === 7) {
+        const val = data.cell.raw;
+        if (val === 'Pagado') data.cell.styles.textColor = [5, 150, 105];
+        else if (val === 'En Proceso') data.cell.styles.textColor = [29, 78, 216];
+        else data.cell.styles.textColor = [180, 83, 9];
+      }
+    }
+  });
+
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('LogiPagos — Sistema de Control Logístico y Estatus de Pagos', 14, doc.internal.pageSize.getHeight() - 7);
+    doc.text(`Página ${i} de ${totalPages}`, pageWidth - 14, doc.internal.pageSize.getHeight() - 7, { align: 'right' });
+  }
+
+  const nombreArchivo = `Reporte_Seleccion_LogiPagos_${periodo.slug}.pdf`;
+  doc.save(nombreArchivo);
+  showToast(`Reporte "${nombreArchivo}" exportado (${seleccionados.length} expedientes).`);
+}
+
+// ==================== DASHBOARD Y GRÁFICAS ====================
+function renderDashboard() {
+  const stats = {
+    traslado: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    hospedaje: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    viaticos: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    alimentacion: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 }
+  };
+
+  expedientes.forEach(exp => {
+    obtenerSegmentosActivos(exp).forEach(seg => {
+      if (stats[seg.tipo]) stats[seg.tipo][seg.estatus] += Number(seg.costo) || 0;
+    });
+  });
+
+  let totPendiente = 0, totProceso = 0, totPagado = 0;
+  Object.values(stats).forEach(s => {
+    totPendiente += s.Pendiente; totProceso += s['En Proceso']; totPagado += s.Pagado;
+  });
+  const granTotal = totPendiente + totProceso + totPagado;
+
+  document.getElementById('kpi-total').textContent = `$${granTotal.toFixed(2)}`;
+  document.getElementById('kpi-count').textContent = `${expedientes.length} expedientes activos`;
+  document.getElementById('kpi-pagado').textContent = `$${totPagado.toFixed(2)}`;
+  document.getElementById('kpi-proceso').textContent = `$${totProceso.toFixed(2)}`;
+  document.getElementById('kpi-pendiente').textContent = `$${totPendiente.toFixed(2)}`;
+
+  const nombres = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+  const tbody = document.getElementById('dashboard-segment-table');
+  tbody.innerHTML = '';
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
+    const s = stats[k];
+    const sum = s.Pendiente + s['En Proceso'] + s.Pagado;
+    tbody.innerHTML += `
+      <tr class="hover:bg-[#172e54]/50">
+        <td class="px-5 py-3 font-semibold text-white">${nombres[k]}</td>
+        <td class="px-5 py-3 text-right text-amber-300">$${s.Pendiente.toFixed(2)}</td>
+        <td class="px-5 py-3 text-right text-sky-300">$${s['En Proceso'].toFixed(2)}</td>
+        <td class="px-5 py-3 text-right text-emerald-300">$${s.Pagado.toFixed(2)}</td>
+        <td class="px-5 py-3 text-right font-bold text-yellow-400">$${sum.toFixed(2)}</td>
+      </tr>
+    `;
+  });
+
+  const ctx1 = document.getElementById('chartSegmentos').getContext('2d');
+  if (chartSegmentosInstance) chartSegmentosInstance.destroy();
+  chartSegmentosInstance = new Chart(ctx1, {
+    type: 'bar',
+    data: {
+      labels: ['Traslado', 'Hospedaje', 'Viáticos', 'Alimentación'],
+      datasets: [
+        { label: 'Pagado', data: [stats.traslado.Pagado, stats.hospedaje.Pagado, stats.viaticos.Pagado, stats.alimentacion.Pagado], backgroundColor: '#10b981', borderRadius: 4 },
+        { label: 'En Proceso', data: [stats.traslado['En Proceso'], stats.hospedaje['En Proceso'], stats.viaticos['En Proceso'], stats.alimentacion['En Proceso']], backgroundColor: '#3b82f6', borderRadius: 4 },
+        { label: 'Pendiente', data: [stats.traslado.Pendiente, stats.hospedaje.Pendiente, stats.viaticos.Pendiente, stats.alimentacion.Pendiente], backgroundColor: '#f59e0b', borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#ffffff' } }
+      },
+      scales: {
+        x: { stacked: true, grid: { display: false }, ticks: { color: '#ffffff' } },
+        y: { stacked: true, beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.12)' }, ticks: { color: '#ffffff' } }
+      }
+    }
+  });
+
+  const ctx2 = document.getElementById('chartProporcion').getContext('2d');
+  if (chartProporcionInstance) chartProporcionInstance.destroy();
+  chartProporcionInstance = new Chart(ctx2, {
+    type: 'doughnut',
+    data: {
+      labels: ['Traslado', 'Hospedaje', 'Viáticos', 'Alimentación'],
+      datasets: [{
+        data: [
+          stats.traslado.Pendiente + stats.traslado['En Proceso'] + stats.traslado.Pagado,
+          stats.hospedaje.Pendiente + stats.hospedaje['En Proceso'] + stats.hospedaje.Pagado,
+          stats.viaticos.Pendiente + stats.viaticos['En Proceso'] + stats.viaticos.Pagado,
+          stats.alimentacion.Pendiente + stats.alimentacion['En Proceso'] + stats.alimentacion.Pagado
+        ],
+        backgroundColor: ['#0284c7', '#4f46e5', '#0d9488', '#f59e0b'],
+        borderWidth: 2,
+        borderColor: '#112240'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '65%',
+      plugins: { legend: { position: 'bottom', labels: { color: '#ffffff' } } }
+    }
+  });
+}
+
+// ==================== MOVIMIENTOS ====================
+async function borrarMovimiento(id) {
+  if (!esUsuarioAdmin()) {
+    showToast('Solo el administrador puede borrar registros de movimientos.', 'error');
+    return;
+  }
+
+  if (!id) {
+    showToast('Recargue la página para sincronizar el ID de este movimiento antes de borrarlo.', 'error');
+    return;
+  }
+
+  if (!confirm('¿Seguro que desea eliminar este registro de la bitácora de movimientos?')) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ENDPOINTS.expedientes}?tipo=movimiento&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo eliminar el movimiento.');
+    }
+
+    movimientos = movimientos.filter(m => m.id !== id);
+    renderMovimientos();
+    showToast('Movimiento eliminado correctamente.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function seleccionarUsuarioMovimientos(usuario) {
+  const sel = document.getElementById('filtro-mov-usuario');
+  if (!sel) return;
+  sel.value = (sel.value === usuario) ? 'TODOS' : usuario;
+  renderMovimientos();
+}
+
+function renderMovimientos() {
+  const admin = esUsuarioAdmin();
+  const thAcciones = document.getElementById('th-mov-acciones');
+  if (thAcciones) {
+    thAcciones.classList.toggle('hidden', !admin);
+  }
+
+  // Agrupar actividad por usuario responsable
+  const mapaUsuarios = new Map();
+  movimientos.forEach(m => {
+    const usr = (m.usuario || 'Sistema').trim() || 'Sistema';
+    if (!mapaUsuarios.has(usr)) {
+      mapaUsuarios.set(usr, {
+        usuario: usr,
+        total: 0,
+        ultimaFecha: m.fecha || '-',
+        ultimaAccion: m.accion || ''
+      });
+    }
+    mapaUsuarios.get(usr).total += 1;
+  });
+
+  const listaUsuarios = Array.from(mapaUsuarios.values()).sort((a, b) => b.total - a.total);
+
+  // Sincronizar selector de filtro por usuario
+  const selUsr = document.getElementById('filtro-mov-usuario');
+  const filtroActual = selUsr ? selUsr.value : 'TODOS';
+  if (selUsr) {
+    selUsr.innerHTML = '<option value="TODOS">Todos los usuarios</option>' +
+      listaUsuarios.map(u => `<option value="${escaparHtmlAttr(u.usuario)}">${u.usuario} (${u.total})</option>`).join('');
+    if (filtroActual !== 'TODOS' && mapaUsuarios.has(filtroActual)) {
+      selUsr.value = filtroActual;
+    } else {
+      selUsr.value = 'TODOS';
+    }
+  }
+
+  const usuarioFiltrado = selUsr ? selUsr.value : 'TODOS';
+
+  // Renderizar apartado de responsables
+  const badgeContUsr = document.getElementById('contador-mov-usuarios');
+  if (badgeContUsr) {
+    badgeContUsr.textContent = `${listaUsuarios.length} ${listaUsuarios.length === 1 ? 'usuario registrado' : 'usuarios registrados'}`;
+  }
+
+  const panelResp = document.getElementById('panel-responsables-movimientos');
+  if (panelResp) {
+    if (listaUsuarios.length === 0) {
+      panelResp.innerHTML = `
+        <div class="col-span-full text-center py-4 text-xs text-blue-200 bg-[#0b172a]/70 rounded-lg border border-[#1e3a6e]">
+          Aún no hay actividad registrada por usuarios.
+        </div>
+      `;
+    } else {
+      panelResp.innerHTML = listaUsuarios.map(u => {
+        const activo = usuarioFiltrado === u.usuario;
+        return `
+          <button type="button" onclick="seleccionarUsuarioMovimientos('${escaparHtmlAttr(u.usuario)}')" class="text-left p-3.5 rounded-xl border transition ${activo ? 'bg-yellow-400/15 border-yellow-400 ring-1 ring-yellow-400/60' : 'bg-[#0b172a] border-[#1e3a6e] hover:border-yellow-400/50'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-yellow-300 truncate">@${u.usuario}</span>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-200 whitespace-nowrap">${u.total} mov.</span>
+            </div>
+            <p class="text-[11px] text-white mt-2 line-clamp-1" title="${escaparHtmlAttr(u.ultimaAccion)}">${u.ultimaAccion}</p>
+            <p class="text-[10px] text-blue-200 mt-1">Último: ${u.ultimaFecha}</p>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
+  const movsVisibles = usuarioFiltrado === 'TODOS'
+    ? movimientos
+    : movimientos.filter(m => ((m.usuario || 'Sistema').trim() || 'Sistema') === usuarioFiltrado);
+
+  const contTotal = document.getElementById('contador-mov-total');
+  if (contTotal) {
+    contTotal.textContent = `${movsVisibles.length} ${movsVisibles.length === 1 ? 'registro' : 'registros'}`;
+  }
+
+  const tbody = document.getElementById('tabla-movimientos');
+  if (movsVisibles.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="${admin ? 8 : 7}" class="px-5 py-8 text-center text-xs text-blue-200">
+          No hay movimientos registrados para este criterio.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = movsVisibles.map(m => `
+    <tr class="hover:bg-[#172e54]/50">
+      <td class="px-5 py-3 text-xs text-blue-200 whitespace-nowrap">${m.fecha}</td>
+      <td class="px-5 py-3 whitespace-nowrap">
+        <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/40">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          ${m.usuario || 'Sistema'}
+        </span>
+      </td>
+      <td class="px-5 py-3 font-medium text-white">${m.facilitador}</td>
+      <td class="px-5 py-3 text-blue-100 text-xs">${m.cliente}</td>
+      <td class="px-5 py-3"><span class="text-xs font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${m.segmento}</span></td>
+      <td class="px-5 py-3 text-white">${m.accion}</td>
+      <td class="px-5 py-3 text-right font-bold text-yellow-400 whitespace-nowrap">$${Number(m.monto || 0).toFixed(2)}</td>
+      ${admin ? `
+        <td class="px-5 py-3 text-right whitespace-nowrap">
+          <button type="button" onclick="borrarMovimiento(${m.id || 'null'})" class="text-[11px] font-bold px-2.5 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">
+            Borrar
+          </button>
+        </td>
+      ` : ''}
+    </tr>
+  `).join('');
+}
+
+// ==================== MÓDULO PRINCIPAL: CRÉDITO (CUENTAS Y ABONOS) ====================
+async function cargarYRenderizarCreditos(mostrarAviso = false) {
+  try {
+    const res = await fetch(API_ENDPOINTS.creditos, { cache: 'no-store' });
+    if (manejarRespuestaSeguridad(res)) return;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'No se pudieron cargar las cuentas de crédito.');
+    }
+    const data = await res.json();
+    cuentasCredito = Array.isArray(data.cuentas) ? data.cuentas : [];
+    renderCreditos();
+    if (mostrarAviso) showToast('Cuentas de crédito actualizadas.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderCreditos() {
+  const totalDeuda = cuentasCredito.reduce((acc, c) => acc + (Number(c.deudaTotal) || 0), 0);
+  const totalAbonado = cuentasCredito.reduce((acc, c) => acc + (Number(c.totalAbonado) || 0), 0);
+  const totalPendiente = cuentasCredito.reduce((acc, c) => acc + (Number(c.saldoPendiente) || 0), 0);
+  const provConDeuda = cuentasCredito.filter(c => (Number(c.saldoPendiente) || 0) > 0).length;
+
+  const elTot = document.getElementById('cred-kpi-total');
+  const elAbo = document.getElementById('cred-kpi-abonado');
+  const elPen = document.getElementById('cred-kpi-pendiente');
+  const elPrv = document.getElementById('cred-kpi-proveedores');
+  if (elTot) elTot.textContent = `$${totalDeuda.toFixed(2)}`;
+  if (elAbo) elAbo.textContent = `$${totalAbonado.toFixed(2)}`;
+  if (elPen) elPen.textContent = `$${totalPendiente.toFixed(2)}`;
+  if (elPrv) elPrv.textContent = String(provConDeuda);
+
+  const q = norm(document.getElementById('filtro-cred-busqueda')?.value.trim() || '');
+  const filtroEstado = document.getElementById('filtro-cred-estado')?.value || 'CON_DEUDA';
+
+  const filtradas = cuentasCredito.filter(c => {
+    if (filtroEstado === 'CON_DEUDA' && c.saldoPendiente <= 0) return false;
+    if (filtroEstado === 'SALDADOS' && (c.deudaTotal <= 0 || c.saldoPendiente > 0)) return false;
+
+    if (q) {
+      const textoApartados = (c.apartados || []).map(a => `${a.expedienteCodigo} ${a.facilitador} ${a.cliente} ${a.lugar} ${a.tipo} ${a.detalle}`).join(' ');
+      const blob = norm(`${c.codigo} ${c.nombre} ${c.telefono} ${c.categoria} ${c.notas} ${textoApartados}`);
+      if (!blob.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const cont = document.getElementById('contenedor-cuentas-credito');
+  if (!cont) return;
+
+  if (filtradas.length === 0) {
+    cont.innerHTML = `
+      <div class="card p-8 text-center space-y-2">
+        <p class="text-sm font-semibold text-white">No hay cuentas de crédito para mostrar con este filtro</p>
+        <p class="text-xs text-blue-200">Active el switch "Crédito" en cualquier apartado al crear un registro para acumular cuentas aquí.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const nombresSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+
+  cont.innerHTML = filtradas.map(c => {
+    const tieneSaldo = c.saldoPendiente > 0;
+    const filasApartados = (c.apartados || []).length === 0
+      ? `<tr><td colspan="7" class="px-5 py-4 text-center text-xs text-blue-200">Sin apartados logísticos a crédito registrados aún.</td></tr>`
+      : c.apartados.map(a => {
+          const badgeClass = a.estatus === 'Pagado' ? 'badge-pagado' : (a.estatus === 'En Proceso' ? 'badge-proceso' : 'badge-pendiente');
+          return `
+            <tr class="hover:bg-[#172e54]/50">
+              <td class="px-5 py-3 text-xs whitespace-nowrap">
+                <span class="font-bold text-yellow-300">${a.expedienteCodigo}</span>
+                <p class="text-[11px] text-blue-200">${a.fechaAsignacion}</p>
+              </td>
+              <td class="px-5 py-3 text-xs text-white">
+                <p class="font-semibold">${a.facilitador}</p>
+                <p class="text-[11px] text-blue-200">${a.cliente} • ${a.lugar}</p>
+              </td>
+              <td class="px-5 py-3 text-xs whitespace-nowrap">
+                <span class="font-semibold text-white">${nombresSeg[a.tipo] || a.tipo}</span>
+                <span class="text-[11px] text-blue-200"> (Día ${a.diaNumero})</span>
+              </td>
+              <td class="px-5 py-3 text-right text-xs font-bold text-white whitespace-nowrap">$${a.costo.toFixed(2)}</td>
+              <td class="px-5 py-3 text-right text-xs font-semibold text-emerald-300 whitespace-nowrap">$${a.montoAbonado.toFixed(2)}</td>
+              <td class="px-5 py-3 text-right text-xs font-bold ${a.saldoPendiente > 0 ? 'text-amber-300' : 'text-emerald-300'} whitespace-nowrap">$${a.saldoPendiente.toFixed(2)}</td>
+              <td class="px-5 py-3 whitespace-nowrap">
+                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${badgeClass}">${a.estatus}</span>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+    const historialAbonosHtml = (c.abonos || []).length === 0
+      ? ''
+      : `
+        <div class="px-5 py-3 bg-[#091324]/70 border-t border-[#1e3a6e] space-y-2">
+          <p class="text-[11px] font-bold text-yellow-300 uppercase tracking-wider">Historial de Pagos y Abonos (${c.abonos.length})</p>
+          <div class="flex flex-wrap gap-2">
+            ${c.abonos.map(ab => `
+              <div class="text-xs px-3 py-1.5 rounded-lg bg-[#0d1d36] border border-[#234580] flex items-center gap-2">
+                <span class="font-bold text-emerald-300">$${ab.montoUsd.toFixed(2)}</span>
+                <span class="text-blue-200">${ab.fecha}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-yellow-400/15 text-yellow-300">${ab.tipoPago === 'pago_unico' ? 'Pago Único' : 'Abono'}</span>
+                <span class="text-[11px] text-blue-200">por @${ab.usuario}</span>
+                ${ab.observacion ? `<span class="text-[11px] text-white/80">• ${ab.observacion}</span>` : ''}
+                ${ab.comprobanteUrl ? `<a href="${ab.comprobanteUrl}" target="_blank" class="text-[11px] text-emerald-300 underline font-semibold">Soporte</a>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+    return `
+      <div class="card overflow-hidden border-t-4 ${tieneSaldo ? 'border-t-amber-400' : 'border-t-emerald-400'}">
+        <div class="bg-[#0d1d36] px-5 py-4 border-b border-[#1e3a6e] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold px-2 py-0.5 rounded bg-yellow-400 text-slate-950">${c.codigo}</span>
+              <h3 class="text-base font-bold text-white">${c.nombre}</h3>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">${c.categoria}</span>
+              <span class="text-xs text-blue-200">Tel: ${c.telefono}</span>
+            </div>
+            ${c.notas ? `<p class="text-xs text-blue-200 mt-1">${c.notas}</p>` : ''}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="text-left sm:text-right">
+              <span class="text-[10px] text-blue-200 uppercase block">Deuda Total</span>
+              <span class="text-sm font-bold text-white">$${c.deudaTotal.toFixed(2)}</span>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="text-[10px] text-blue-200 uppercase block">Abonado</span>
+              <span class="text-sm font-bold text-emerald-300">$${c.totalAbonado.toFixed(2)}</span>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="text-[10px] text-blue-200 uppercase block">Saldo Pendiente</span>
+              <span class="text-lg font-bold ${tieneSaldo ? 'text-amber-300' : 'text-emerald-400'}">$${c.saldoPendiente.toFixed(2)}</span>
+            </div>
+            ${tieneSaldo
+              ? `<button type="button" onclick="abrirModalAbonoCredito(${c.db_id})" class="px-4 py-2 rounded-lg text-xs font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 transition shadow">
+                  Registrar Pago / Abono
+                </button>`
+              : `<span class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/40">Cuenta Saldada</span>`
+            }
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-yellow-300 uppercase bg-[#0b172a] border-b border-[#1e3a6e]">
+              <tr>
+                <th class="px-5 py-2.5">Expediente</th>
+                <th class="px-5 py-2.5">Facilitador / Cliente</th>
+                <th class="px-5 py-2.5">Apartado</th>
+                <th class="px-5 py-2.5 text-right">Costo</th>
+                <th class="px-5 py-2.5 text-right">Abonado</th>
+                <th class="px-5 py-2.5 text-right">Saldo</th>
+                <th class="px-5 py-2.5">Estatus</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#1e3a6e] text-white">${filasApartados}</tbody>
+          </table>
+        </div>
+
+        ${historialAbonosHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+function abrirModalAbonoCredito(proveedorId) {
+  const cuenta = cuentasCredito.find(c => Number(c.db_id) === Number(proveedorId));
+  if (!cuenta || cuenta.saldoPendiente <= 0) return;
+
+  abonoModalSaldoMax = Number(cuenta.saldoPendiente) || 0;
+  document.getElementById('form-abono-credito').reset();
+  document.getElementById('abono-proveedor-id').value = cuenta.db_id;
+  document.getElementById('abono-proveedor-nombre').textContent = `${cuenta.nombre} (${cuenta.categoria})`;
+  document.getElementById('abono-saldo-pendiente').textContent = `$${abonoModalSaldoMax.toFixed(2)}`;
+  document.getElementById('abono-fecha').value = new Date().toISOString().split('T')[0];
+
+  const radioUnico = document.querySelector('input[name="abono-tipo-pago"][value="pago_unico"]');
+  if (radioUnico) radioUnico.checked = true;
+  actualizarModoPagoCredito();
+
+  document.getElementById('modal-abono-credito').classList.remove('hidden');
+}
+
+function cerrarModalAbonoCredito() {
+  document.getElementById('modal-abono-credito').classList.add('hidden');
+}
+
+function actualizarModoPagoCredito() {
+  const tipo = document.querySelector('input[name="abono-tipo-pago"]:checked')?.value || 'pago_unico';
+  const inpMonto = document.getElementById('abono-monto');
+  if (!inpMonto) return;
+
+  if (tipo === 'pago_unico') {
+    inpMonto.value = abonoModalSaldoMax.toFixed(2);
+    inpMonto.readOnly = true;
+    inpMonto.max = abonoModalSaldoMax.toFixed(2);
+  } else {
+    inpMonto.readOnly = false;
+    inpMonto.value = '';
+    inpMonto.max = abonoModalSaldoMax.toFixed(2);
+    inpMonto.placeholder = `Máx. ${abonoModalSaldoMax.toFixed(2)}`;
+    inpMonto.focus();
+  }
+}
+
+async function guardarAbonoCredito(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-guardar-abono');
+  const proveedorId = Number(document.getElementById('abono-proveedor-id').value);
+  const tipoPago = document.querySelector('input[name="abono-tipo-pago"]:checked')?.value || 'pago_unico';
+  const montoUsd = parseFloat(document.getElementById('abono-monto').value);
+  const fecha = document.getElementById('abono-fecha').value;
+  const observacion = document.getElementById('abono-observacion').value.trim();
+  const fileInp = document.getElementById('abono-comprobante-file');
+
+  if (!proveedorId || !montoUsd || montoUsd <= 0) {
+    showToast('Ingrese un monto válido para el pago o abono.', 'error');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Aplicando pago...';
+
+  try {
+    let compNombre = '';
+    let compUrl = '';
+    if (fileInp && fileInp.files && fileInp.files[0]) {
+      const uploaded = await subirArchivoComprobante(fileInp.files[0]);
+      compNombre = uploaded.comprobanteNombre;
+      compUrl = uploaded.comprobanteUrl;
+    }
+
+    const res = await fetch(API_ENDPOINTS.creditos, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proveedorId,
+        tipoPago,
+        montoUsd,
+        fecha,
+        observacion,
+        comprobanteNombre: compNombre,
+        comprobanteUrl: compUrl
+      })
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo registrar el pago de crédito.');
+    }
+
+    cerrarModalAbonoCredito();
+    await Promise.all([sincronizarDesdeServidor(), cargarYRenderizarCreditos()]);
+    renderDashboard();
+    renderControlFacilitadores();
+    renderMovimientos();
+
+    showToast(`Pago de $${Number(data.montoAplicado).toFixed(2)} aplicado (${data.apartadosSaldados} apartado(s) saldado(s)).`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Aplicar Pago y Descontar';
+  }
+}
