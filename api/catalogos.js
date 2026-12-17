@@ -19,7 +19,7 @@ export default async function handler(req, res) {
   try {
     // ==================== CONSULTAR CATÁLOGOS ====================
     if (req.method === 'GET') {
-      const [facilitadores, clientes, acciones] = await Promise.all([
+      const [facilitadores, clientes, acciones, creditos] = await Promise.all([
         sql`
           SELECT id AS db_id, codigo AS id, nombre, telefono, origen
           FROM facilitadores
@@ -34,10 +34,15 @@ export default async function handler(req, res) {
           SELECT id AS db_id, codigo AS id, nombre, duracion
           FROM acciones_formacion
           ORDER BY id ASC
+        `,
+        sql`
+          SELECT id AS db_id, codigo AS id, nombre, telefono, categoria, notas
+          FROM proveedores_credito
+          ORDER BY id ASC
         `
       ]);
 
-      return res.status(200).json({ facilitadores, clientes, acciones });
+      return res.status(200).json({ facilitadores, clientes, acciones, creditos });
     }
 
     // ==================== REGISTRAR EN CATÁLOGOS ====================
@@ -166,6 +171,50 @@ export default async function handler(req, res) {
         });
       }
 
+      if (tipo === 'credito') {
+        const nombre = (body.nombre || '').trim();
+        const telefono = (body.telefono || '').trim();
+        const categoriaRaw = (body.categoria || 'General').trim();
+        const categoriasPermitidas = new Set(['General', 'Traslado', 'Hospedaje', 'Alimentación', 'Viáticos']);
+        const categoria = categoriasPermitidas.has(categoriaRaw) ? categoriaRaw : 'General';
+        const notas = (body.notas || '').trim();
+
+        if (!nombre || !telefono) {
+          return res.status(400).json({ error: 'El nombre y el teléfono del proveedor de crédito son obligatorios.' });
+        }
+
+        const [{ next_num }] = await sql`SELECT COALESCE(MAX(id), 0) + 1 AS next_num FROM proveedores_credito`;
+        const codigo = `CRD-${String(next_num).padStart(2, '0')}`;
+
+        const [nuevo] = await sql`
+          INSERT INTO proveedores_credito (codigo, nombre, telefono, categoria, notas)
+          VALUES (${codigo}, ${nombre}, ${telefono}, ${categoria}, ${notas})
+          RETURNING id AS db_id, codigo AS id, nombre, telefono, categoria, notas
+        `;
+
+        const usuarioLog = acceso.sesion.username || 'Sistema';
+        const accionLog = `Proveedor de crédito registrado: ${nombre} (${categoria} — Tel: ${telefono})`;
+        const [mov] = await sql`
+          INSERT INTO movimientos (usuario, facilitador, cliente, segmento, accion, monto)
+          VALUES (${usuarioLog}, ${nombre}, 'Catálogo Crédito', 'Crédito', ${accionLog}, 0)
+          RETURNING id
+        `;
+
+        return res.status(201).json({
+          item: nuevo,
+          movimiento: {
+            id: mov.id,
+            usuario: usuarioLog,
+            fecha: formatearFechaHora(),
+            facilitador: nombre,
+            cliente: 'Catálogo Crédito',
+            segmento: 'Crédito',
+            accion: accionLog,
+            monto: 0
+          }
+        });
+      }
+
       return res.status(400).json({ error: 'Tipo de catálogo no válido.' });
     }
 
@@ -221,6 +270,34 @@ export default async function handler(req, res) {
         eliminado = rows[0] || null;
         segmentoLog = 'Formación';
         if (eliminado) accionLog = `Acción de formación eliminada por ${usuarioAdmin}: ${eliminado.nombre} (${eliminado.codigo})`;
+      } else if (tipo === 'credito') {
+        const [prov] = await sql`
+          SELECT id, codigo, nombre
+          FROM proveedores_credito
+          WHERE codigo = ${codigo}
+          LIMIT 1
+        `;
+        if (prov) {
+          const [{ cnt }] = await sql`
+            SELECT COUNT(*)::int AS cnt
+            FROM expediente_segmentos
+            WHERE proveedor_credito_id = ${prov.id}
+          `;
+          if (cnt > 0) {
+            return res.status(409).json({
+              error: 'No se puede eliminar este proveedor de crédito porque tiene apartados logísticos asociados.'
+            });
+          }
+          const rows = await sql`
+            DELETE FROM proveedores_credito
+            WHERE id = ${prov.id}
+            RETURNING codigo, nombre
+          `;
+          eliminado = rows[0] || null;
+          segmentoLog = 'Crédito';
+          clienteLog = 'Catálogo Crédito';
+          if (eliminado) accionLog = `Proveedor de crédito eliminado por ${usuarioAdmin}: ${eliminado.nombre} (${eliminado.codigo})`;
+        }
       } else {
         return res.status(400).json({ error: 'Tipo de catálogo no válido.' });
       }
