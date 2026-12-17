@@ -46,6 +46,8 @@ let accionesCatalogo = [
   { id: 'ACC-04', nombre: 'Operaciones Seguras con Montacargas', duracion: '20 horas' }
 ];
 
+let creditosCatalogo = [];
+
 let expedientes = [];
 let movimientos = [];
 
@@ -131,6 +133,7 @@ async function sincronizarDesdeServidor() {
       if (Array.isArray(dataCat.facilitadores)) facilitadoresCatalogo = dataCat.facilitadores;
       if (Array.isArray(dataCat.clientes)) clientesCatalogo = dataCat.clientes;
       if (Array.isArray(dataCat.acciones)) accionesCatalogo = dataCat.acciones;
+      if (Array.isArray(dataCat.creditos)) creditosCatalogo = dataCat.creditos;
     }
   } catch (_) {}
 
@@ -528,6 +531,36 @@ async function registrarAccionFormacion(e) {
   }
 }
 
+async function registrarProveedorCredito(e) {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  const textoOriginal = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Guardando...';
+
+  const nombre = document.getElementById('cat-cred-nombre').value.trim();
+  const telefono = document.getElementById('cat-cred-tel').value.trim();
+  const categoria = document.getElementById('cat-cred-categoria').value;
+  const notas = document.getElementById('cat-cred-notas').value.trim();
+
+  try {
+    const data = await guardarEnCatalogoAPI({ tipo: 'credito', nombre, telefono, categoria, notas });
+    if (!data) return;
+
+    creditosCatalogo.push(data.item);
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+    e.target.reset();
+    renderCatalogos();
+    renderMovimientos();
+    showToast(`Proveedor de crédito "${nombre}" guardado correctamente.`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = textoOriginal;
+  }
+}
+
 function escaparHtmlAttr(str) {
   return String(str || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 }
@@ -560,6 +593,8 @@ async function borrarItemCatalogo(tipo, codigo, nombre) {
       clientesCatalogo = clientesCatalogo.filter(c => c.id !== codigo);
     } else if (tipo === 'accion') {
       accionesCatalogo = accionesCatalogo.filter(a => a.id !== codigo);
+    } else if (tipo === 'credito') {
+      creditosCatalogo = creditosCatalogo.filter(cr => cr.id !== codigo);
     }
 
     if (data.movimiento) movimientos.unshift(data.movimiento);
@@ -614,6 +649,29 @@ function renderCatalogos() {
       </div>
     </div>
   `).join('');
+
+  const contCred = document.getElementById('lista-cat-creditos');
+  if (contCred) {
+    if (creditosCatalogo.length === 0) {
+      contCred.innerHTML = `<p class="py-4 text-center text-xs text-blue-200/80">Aún no hay proveedores de crédito registrados.</p>`;
+    } else {
+      contCred.innerHTML = creditosCatalogo.map(cr => `
+        <div class="py-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p class="text-sm font-semibold text-white truncate">${cr.nombre}</p>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">${cr.categoria || 'General'}</span>
+            </div>
+            <p class="text-xs text-blue-200">Tel: ${cr.telefono}${cr.notas ? ` • ${cr.notas}` : ''}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${cr.id}</span>
+            ${admin ? `<button type="button" onclick="borrarItemCatalogo('credito', '${escaparHtmlAttr(cr.id)}', '${escaparHtmlAttr(cr.nombre)}')" class="text-[11px] font-bold px-2 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">Borrar</button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+  }
 }
 
 // ==================== SUBIDA DE COMPROBANTE ÚNICO A VERCEL BLOB ====================
