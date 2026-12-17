@@ -256,8 +256,8 @@ async function registrarTasaDiaria(e) {
 
 function inicializarFechasPorDefecto() {
   const hoy = new Date().toISOString().split('T')[0];
-  const el = document.getElementById('tasa-fecha');
-  if (el) el.value = hoy;
+  const elTasa = document.getElementById('tasa-fecha');
+  if (elTasa) elTasa.value = hoy;
 }
 
 function obtenerSemanaISOActual(date = new Date()) {
@@ -370,35 +370,64 @@ function obtenerPeriodoSeleccionado() {
   return { tipo: 'TODOS', inicio: null, fin: null, etiqueta: 'Todo el historial', slug: 'Historico_Completo' };
 }
 
+function construirOpcionesFacilitadores(seleccionado = '') {
+  return '<option value="">Seleccione...</option>' + facilitadoresCatalogo.map(f =>
+    `<option value="${escaparHtmlAttr(f.nombre)}" data-db-id="${f.db_id || ''}" data-tel="${escaparHtmlAttr(f.telefono)}" data-origen="${escaparHtmlAttr(f.origen)}" ${f.nombre === seleccionado ? 'selected' : ''}>${f.nombre} (${f.origen})</option>`
+  ).join('');
+}
+
+function construirOpcionesClientes(seleccionado = '') {
+  return '<option value="">Seleccione...</option>' + clientesCatalogo.map(c =>
+    `<option value="${escaparHtmlAttr(c.nombre)}" data-db-id="${c.db_id || ''}" ${c.nombre === seleccionado ? 'selected' : ''}>${c.nombre} — ${c.zona}</option>`
+  ).join('');
+}
+
+function construirOpcionesAcciones(seleccionado = '') {
+  return '<option value="">Seleccione...</option>' + accionesCatalogo.map(a =>
+    `<option value="${escaparHtmlAttr(a.nombre)}" data-db-id="${a.db_id || ''}" ${a.nombre === seleccionado ? 'selected' : ''}>${a.nombre} (${a.duracion})</option>`
+  ).join('');
+}
+
 function sincronizarSelectoresCatalogos() {
   const selFilFac = document.getElementById('filtro-facilitador');
   if (selFilFac) {
     const prevFilFac = selFilFac.value;
-    selFilFac.innerHTML = '<option value="TODOS">Todos los facilitadores</option>';
-    facilitadoresCatalogo.forEach(f => {
-      selFilFac.innerHTML += `<option value="${f.nombre}">${f.nombre}</option>`;
-    });
+    selFilFac.innerHTML = '<option value="TODOS">Todos los facilitadores</option>' +
+      facilitadoresCatalogo.map(f => `<option value="${escaparHtmlAttr(f.nombre)}">${f.nombre}</option>`).join('');
     if (prevFilFac) selFilFac.value = prevFilFac;
   }
 
   const selFilCli = document.getElementById('filtro-cliente');
   if (selFilCli) {
     const prevFilCli = selFilCli.value;
-    selFilCli.innerHTML = '<option value="TODOS">Todos los clientes</option>';
-    clientesCatalogo.forEach(c => {
-      selFilCli.innerHTML += `<option value="${c.nombre}">${c.nombre}</option>`;
-    });
+    selFilCli.innerHTML = '<option value="TODOS">Todos los clientes</option>' +
+      clientesCatalogo.map(c => `<option value="${escaparHtmlAttr(c.nombre)}">${c.nombre}</option>`).join('');
     if (prevFilCli) selFilCli.value = prevFilCli;
   }
 
-  if (document.getElementById('contenedor-bloques-dias')?.children.length > 0) {
-    renderizarBloquesPorDia();
-  }
+  document.querySelectorAll('.dia-bloque-dinamico').forEach(bloque => {
+    const dia = bloque.getAttribute('data-dia');
+    const selF = document.getElementById(`dia-facilitador-${dia}`);
+    if (selF) {
+      const prev = selF.value;
+      selF.innerHTML = construirOpcionesFacilitadores(prev);
+    }
+    const selC = document.getElementById(`dia-cliente-${dia}`);
+    if (selC) {
+      const prev = selC.value;
+      selC.innerHTML = construirOpcionesClientes(prev);
+    }
+    const selA = document.getElementById(`dia-accion-${dia}`);
+    if (selA) {
+      const prev = selA.value;
+      selA.innerHTML = construirOpcionesAcciones(prev);
+    }
+  });
 }
 
 function mostrarTelefonoFacilitadorDia(dia) {
   const sel = document.getElementById(`dia-facilitador-${dia}`);
-  const telEl = document.getElementById(`dia-fac-tel-${dia}`);
+  const telEl = document.getElementById(`dia-facilitador-tel-${dia}`);
   if (!sel || !telEl) return;
   const option = sel.options[sel.selectedIndex];
   const tel = option ? option.getAttribute('data-tel') : '';
@@ -406,8 +435,12 @@ function mostrarTelefonoFacilitadorDia(dia) {
   if (tel || origen) {
     telEl.textContent = `Tel: ${tel} • Origen: ${origen}`;
     telEl.classList.remove('hidden');
-    const cardT = document.querySelector(`.seg-card-dinamica[data-seg="traslado"][data-dia="${dia}"] .seg-traslado-origen`);
-    if (cardT && !cardT.value.trim() && origen) cardT.value = origen;
+    const contCards = document.getElementById(`cards-dia-${dia}`);
+    if (contCards && origen) {
+      contCards.querySelectorAll('.seg-traslado-origen').forEach(inp => {
+        if (!inp.value.trim()) inp.value = origen;
+      });
+    }
   } else {
     telEl.classList.add('hidden');
   }
@@ -716,7 +749,7 @@ async function subirArchivoComprobante(file) {
   };
 }
 
-// ==================== REGISTRO MULTI-DÍA POR BLOQUES, COMPROBANTES Y CRÉDITO ====================
+// ==================== REGISTRO MULTI-DÍA POR BLOQUES, COMPROBANTES Y SWITCH DE CRÉDITO ====================
 function obtenerTipoComprobanteForm() {
   const checked = document.querySelector('input[name="reg-tipo-comprobante"]:checked');
   return checked ? checked.value : 'general';
@@ -740,11 +773,11 @@ function validarArchivoOperacion() {
   const estadoEl = document.getElementById('reg-comprobante-estado');
   const btnQuitar = document.getElementById('btn-quitar-comprobante');
 
-  if (fileInput.files && fileInput.files.length > 0) {
-    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus "Pagado" desbloqueado.`;
+  if (fileInput && fileInput.files && fileInput.files.length > 0) {
+    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Ya puede marcar apartados como "Pagado".`;
     estadoEl.className = 'text-[11px] text-emerald-300 font-medium mt-0.5';
-    btnQuitar.classList.remove('hidden');
-    showToast(`Comprobante general "${fileInput.files[0].name}" adjuntado. Ya puede marcar apartados como Pagado.`);
+    if (btnQuitar) btnQuitar.classList.remove('hidden');
+    showToast(`Comprobante general "${fileInput.files[0].name}" adjuntado. Estatus "Pagado" habilitado.`);
   } else {
     quitarArchivoOperacion();
   }
@@ -762,7 +795,7 @@ function quitarArchivoOperacion() {
   if (btnQuitar) btnQuitar.classList.add('hidden');
 
   document.querySelectorAll('.seg-estatus').forEach(sel => {
-    if (sel.value === 'Pagado') sel.value = 'En Proceso';
+    if (sel.value === 'Pagado') sel.value = 'Pendiente';
   });
 }
 
@@ -774,12 +807,12 @@ function validarArchivoCard(seg, dia) {
   if (!fileInput || !estadoEl) return;
 
   if (fileInput.files && fileInput.files.length > 0) {
-    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus "Pagado" desbloqueado.`;
+    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus "Pagado" habilitado.`;
     estadoEl.className = 'text-[11px] text-emerald-300 font-medium';
   } else {
-    estadoEl.textContent = 'Sin comprobante — Puede usar "Pendiente" o "En Proceso". Para "Pagado" requiere soporte.';
+    estadoEl.textContent = 'Sin comprobante — Puede usar "Pendiente" o "En Proceso". Para "Pagado" requiere comprobante.';
     estadoEl.className = 'text-[11px] text-amber-300';
-    if (sel && sel.value === 'Pagado') sel.value = 'En Proceso';
+    if (sel && sel.value === 'Pagado') sel.value = 'Pendiente';
   }
 }
 
@@ -798,7 +831,7 @@ function validarCambioEstatusCard(selectEl) {
     const tienePrevioSeg = Boolean(segPrev && segPrev.comprobanteUrl);
     if (!tieneNuevoSeg && !tienePrevioSeg) {
       selectEl.value = 'En Proceso';
-      showToast(`Para marcar como Pagado adjunte primero el comprobante de ${seg} (Día ${dia}). Puede dejarlo en "En Proceso".`, 'error');
+      showToast(`Para marcar como "Pagado", adjunte primero el comprobante de ${seg} (Día ${dia}). Puede dejarlo en "En Proceso".`, 'error');
     }
   } else {
     const fileInput = document.getElementById('reg-comprobante-file');
@@ -806,7 +839,7 @@ function validarCambioEstatusCard(selectEl) {
     const tienePrevio = Boolean(expEdit && expEdit.comprobanteUrl);
     if (!tieneNuevo && !tienePrevio) {
       selectEl.value = 'En Proceso';
-      showToast('Para marcar como Pagado adjunte primero el Comprobante General. Puede dejarlo en "En Proceso".', 'error');
+      showToast('Para marcar como "Pagado", adjunte primero el Comprobante General. Puede dejarlo en "En Proceso".', 'error');
     }
   }
 }
@@ -955,22 +988,22 @@ function cerrarModalCredito(cancelado = false) {
 
 // ==================== RENDERIZADOR DINÁMICO DE BLOQUES COMPLETOS POR DÍA ====================
 function capturarEstadoBloquesActuales() {
-  const dias = {};
-  const tarjetas = {};
+  const diasMap = {};
+  const cardsMap = {};
 
-  document.querySelectorAll('.bloque-dia-dinamico').forEach(bloque => {
+  document.querySelectorAll('.dia-bloque-dinamico').forEach(bloque => {
     const dia = parseInt(bloque.getAttribute('data-dia'), 10) || 1;
-    dias[dia] = {
+    diasMap[dia] = {
       fecha: document.getElementById(`dia-fecha-${dia}`)?.value || '',
       facilitador: document.getElementById(`dia-facilitador-${dia}`)?.value || '',
       accion: document.getElementById(`dia-accion-${dia}`)?.value || '',
       cliente: document.getElementById(`dia-cliente-${dia}`)?.value || '',
       lugar: document.getElementById(`dia-lugar-${dia}`)?.value || '',
       checks: {
-        traslado: Boolean(document.getElementById(`chk-traslado-${dia}`)?.checked),
-        hospedaje: Boolean(document.getElementById(`chk-hospedaje-${dia}`)?.checked),
-        viaticos: Boolean(document.getElementById(`chk-viaticos-${dia}`)?.checked),
-        alimentacion: Boolean(document.getElementById(`chk-alimentacion-${dia}`)?.checked)
+        traslado: Boolean(document.getElementById(`chk-dia-${dia}-traslado`)?.checked),
+        hospedaje: Boolean(document.getElementById(`chk-dia-${dia}-hospedaje`)?.checked),
+        viaticos: Boolean(document.getElementById(`chk-dia-${dia}-viaticos`)?.checked),
+        alimentacion: Boolean(document.getElementById(`chk-dia-${dia}-alimentacion`)?.checked)
       }
     };
   });
@@ -982,7 +1015,7 @@ function capturarEstadoBloquesActuales() {
     const estatus = card.querySelector('.seg-estatus')?.value || 'Pendiente';
 
     if (seg === 'traslado') {
-      tarjetas[key] = {
+      cardsMap[key] = {
         origen: card.querySelector('.seg-traslado-origen')?.value || '',
         destino: card.querySelector('.seg-traslado-destino')?.value || '',
         chofer: card.querySelector('.seg-traslado-chofer')?.value || '',
@@ -992,7 +1025,7 @@ function capturarEstadoBloquesActuales() {
         estatus
       };
     } else if (seg === 'hospedaje') {
-      tarjetas[key] = {
+      cardsMap[key] = {
         lugar: card.querySelector('.seg-hospedaje-lugar')?.value || '',
         fechaInicio: card.querySelector('.seg-hospedaje-f-ini')?.value || '',
         fechaFin: card.querySelector('.seg-hospedaje-f-fin')?.value || '',
@@ -1007,30 +1040,30 @@ function capturarEstadoBloquesActuales() {
           costo: row.querySelector('.v-costo')?.value || ''
         });
       });
-      tarjetas[key] = {
+      cardsMap[key] = {
         fechaInicio: card.querySelector('.seg-viaticos-f-ini')?.value || '',
         fechaFin: card.querySelector('.seg-viaticos-f-fin')?.value || '',
         items,
         estatus
       };
     } else if (seg === 'alimentacion') {
-      const filas = [];
+      const dias = [];
       card.querySelectorAll('.alim-day-row').forEach(row => {
-        filas.push({
+        dias.push({
           fecha: row.querySelector('.alim-fecha')?.value || '',
           desayuno: row.querySelector('.alim-des')?.value || '',
           almuerzo: row.querySelector('.alim-alm')?.value || '',
           cena: row.querySelector('.alim-cen')?.value || ''
         });
       });
-      tarjetas[key] = { dias: filas, estatus };
+      cardsMap[key] = { dias, estatus };
     }
   });
 
-  return { dias, tarjetas };
+  return { diasMap, cardsMap };
 }
 
-function construirCardSegmentoHtml(seg, dia, cantDias, fechaDia, origenFac, modoComp, d = {}) {
+function construirHtmlCardSegmento(seg, dia, d, fechaDia, origenFac, modoComp, cantDias) {
   const key = `${seg}_${dia}`;
   const etiquetaDia = cantDias > 1 ? ` — Día ${dia}` : '';
   const badgeDia = cantDias > 1
@@ -1041,7 +1074,7 @@ function construirCardSegmentoHtml(seg, dia, cantDias, fechaDia, origenFac, modo
     <div class="wrap-comp-seg ${modoComp === 'apartado' ? '' : 'hidden'} pt-2 border-t border-[#1e3a6e] space-y-1.5">
       <label class="block text-xs font-semibold text-yellow-300">Comprobante de ${seg.charAt(0).toUpperCase() + seg.slice(1)}${etiquetaDia} (PDF / Imagen)</label>
       <input type="file" id="comp-file-${key}" accept=".pdf,.png,.jpg,.jpeg" onchange="validarArchivoCard('${seg}', ${dia})" class="block w-full text-xs text-blue-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer">
-      <p id="comp-estado-${key}" class="text-[11px] ${d.comprobanteNombre ? 'text-emerald-300 font-medium' : 'text-amber-300'}">${d.comprobanteNombre ? `Soporte actual: "${d.comprobanteNombre}" (suba otro para reemplazar).` : 'Sin comprobante — Puede usar "Pendiente" o "En Proceso". Para "Pagado" requiere soporte.'}</p>
+      <p id="comp-estado-${key}" class="text-[11px] ${d.comprobanteNombre ? 'text-emerald-300 font-medium' : 'text-amber-300'}">${d.comprobanteNombre ? `Soporte actual: "${d.comprobanteNombre}" (suba otro para reemplazar).` : 'Sin comprobante — Puede usar "Pendiente" o "En Proceso". Para "Pagado" requiere comprobante.'}</p>
     </div>`;
 
   const selectEstatus = `
@@ -1234,81 +1267,97 @@ function construirCardSegmentoHtml(seg, dia, cantDias, fechaDia, origenFac, modo
     </div>`;
 }
 
-function renderizarBloquesPorDia(estadoInicial = null) {
+function renderizarCardsDeDia(dia, cardsPrevio = null) {
+  const contCards = document.getElementById(`cards-dia-${dia}`);
+  if (!contCards) return;
+
+  const estadoCards = cardsPrevio || capturarEstadoBloquesActuales().cardsMap;
+  const cantDias = Math.max(1, Math.min(30, parseInt(document.getElementById('reg-cantidad-dias')?.value, 10) || 1));
+  const fechaDia = document.getElementById(`dia-fecha-${dia}`)?.value || new Date().toISOString().split('T')[0];
+  const modoComp = obtenerTipoComprobanteForm();
+  const selFac = document.getElementById(`dia-facilitador-${dia}`);
+  const origenFac = selFac && selFac.options[selFac.selectedIndex]
+    ? (selFac.options[selFac.selectedIndex].getAttribute('data-origen') || '')
+    : '';
+
+  const activos = ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].filter(seg => {
+    const chk = document.getElementById(`chk-dia-${dia}-${seg}`);
+    return chk && chk.checked;
+  });
+
+  if (activos.length === 0) {
+    contCards.innerHTML = `<div class="lg:col-span-2 card p-5 text-center text-xs text-blue-200">Sin apartados marcados para el Día ${dia}.</div>`;
+    actualizarTotalFormulario();
+    return;
+  }
+
+  contCards.innerHTML = activos
+    .map(seg => construirHtmlCardSegmento(seg, dia, estadoCards[`${seg}_${dia}`] || {}, fechaDia, origenFac, modoComp, cantDias))
+    .join('');
+
+  actualizarTotalFormulario();
+}
+
+function renderizarBloquesPorDia(datosIniciales = null) {
   const cont = document.getElementById('contenedor-bloques-dias');
   if (!cont) return;
 
-  const estadoPrevio = estadoInicial || capturarEstadoBloquesActuales();
+  const capturado = datosIniciales || capturarEstadoBloquesActuales();
+  const diasMap = capturado.diasMap || {};
+  const cardsMap = capturado.cardsMap || {};
+
   const cantDias = Math.max(1, Math.min(30, parseInt(document.getElementById('reg-cantidad-dias')?.value, 10) || 1));
-  const modoComp = obtenerTipoComprobanteForm();
   const hoy = new Date().toISOString().split('T')[0];
+  const fechaDia1 = diasMap[1]?.fecha || hoy;
+  const facDia1 = diasMap[1]?.facilitador || '';
+  const cliDia1 = diasMap[1]?.cliente || '';
+  const lugDia1 = diasMap[1]?.lugar || '';
 
-  const dia1Prev = estadoPrevio.dias?.[1] || {};
-  const fechaBase = dia1Prev.fecha || hoy;
-
-  let bloquesHtml = '';
+  let htmlBloques = '';
 
   for (let dia = 1; dia <= cantDias; dia++) {
-    const infoDia = estadoPrevio.dias?.[dia] || {};
-    const fechaDia = infoDia.fecha || sumarDiasISO(fechaBase, dia - 1);
-    const facVal = infoDia.facilitador !== undefined ? infoDia.facilitador : (dia > 1 ? (dia1Prev.facilitador || '') : '');
-    const accVal = infoDia.accion !== undefined ? infoDia.accion : '';
-    const cliVal = infoDia.cliente !== undefined ? infoDia.cliente : (dia > 1 ? (dia1Prev.cliente || '') : '');
-    const lugVal = infoDia.lugar !== undefined ? infoDia.lugar : (dia > 1 ? (dia1Prev.lugar || '') : '');
+    const info = diasMap[dia] || {};
+    const fechaVal = info.fecha || sumarDiasISO(fechaDia1, dia - 1);
+    const facVal = info.facilitador !== undefined ? info.facilitador : (dia > 1 ? facDia1 : '');
+    const accVal = info.accion || '';
+    const cliVal = info.cliente !== undefined ? info.cliente : (dia > 1 ? cliDia1 : '');
+    const lugVal = info.lugar !== undefined ? info.lugar : (dia > 1 ? lugDia1 : '');
+    const chks = info.checks || { traslado: true, hospedaje: true, viaticos: true, alimentacion: true };
 
-    const checks = infoDia.checks || { traslado: true, hospedaje: true, viaticos: true, alimentacion: true };
-    const facObj = facilitadoresCatalogo.find(f => f.nombre === facVal);
-    const origenFac = facObj ? facObj.origen : '';
+    const tituloDia = cantDias > 1
+      ? `Día ${dia} de ${cantDias} — Datos de la Asignación`
+      : '1. Datos de la Asignación';
 
-    const opcionesFac = '<option value="">Seleccione...</option>' + facilitadoresCatalogo.map(f =>
-      `<option value="${escaparHtmlAttr(f.nombre)}" data-tel="${escaparHtmlAttr(f.telefono)}" data-origen="${escaparHtmlAttr(f.origen)}" ${f.nombre === facVal ? 'selected' : ''}>${f.nombre} (${f.origen})</option>`
-    ).join('');
-
-    const opcionesAcc = '<option value="">Seleccione...</option>' + accionesCatalogo.map(a =>
-      `<option value="${escaparHtmlAttr(a.nombre)}" ${a.nombre === accVal ? 'selected' : ''}>${a.nombre} (${a.duracion})</option>`
-    ).join('');
-
-    const opcionesCli = '<option value="">Seleccione...</option>' + clientesCatalogo.map(c =>
-      `<option value="${escaparHtmlAttr(c.nombre)}" ${c.nombre === cliVal ? 'selected' : ''}>${c.nombre} — ${c.zona}</option>`
-    ).join('');
-
-    const cardsHtml = ['traslado', 'hospedaje', 'viaticos', 'alimentacion']
-      .filter(seg => checks[seg])
-      .map(seg => construirCardSegmentoHtml(seg, dia, cantDias, fechaDia, origenFac, modoComp, estadoPrevio.tarjetas?.[`${seg}_${dia}`] || {}))
-      .join('');
-
-    bloquesHtml += `
-      <div class="space-y-5 bloque-dia-dinamico ${dia > 1 ? 'pt-6 border-t-2 border-dashed border-yellow-400/40' : ''}" data-dia="${dia}">
+    htmlBloques += `
+      <div class="space-y-5 dia-bloque-dinamico ${dia > 1 ? 'pt-6 border-t-2 border-dashed border-yellow-400/40' : ''}" data-dia="${dia}">
         <div class="card p-6 space-y-4 border-t-4 ${dia === 1 ? 'border-t-yellow-400' : 'border-t-sky-400'}">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider">
-              ${cantDias > 1 ? `1. Datos de la Asignación — Día ${dia} de ${cantDias}` : '1. Datos de la Asignación'}
-            </h3>
-            ${cantDias > 1 ? `<span class="text-xs font-bold px-3 py-1 rounded-full bg-yellow-400 text-slate-950">Día ${dia}</span>` : ''}
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold ${dia === 1 ? 'text-yellow-400' : 'text-sky-300'} uppercase tracking-wider">${tituloDia}</h3>
+            ${cantDias > 1 ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-yellow-400 text-slate-950">Día ${dia}</span>` : ''}
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
-              <label class="block text-xs font-semibold text-white mb-1">Fecha de Asignación *</label>
-              <input type="date" id="dia-fecha-${dia}" value="${fechaDia}" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+              <label class="block text-xs font-semibold text-white mb-1">Fecha *</label>
+              <input type="date" id="dia-fecha-${dia}" value="${fechaVal}" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-white mb-1">Facilitador (Precargado) *</label>
               <select id="dia-facilitador-${dia}" required onchange="mostrarTelefonoFacilitadorDia(${dia})" class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                ${opcionesFac}
+                ${construirOpcionesFacilitadores(facVal)}
               </select>
-              <p id="dia-fac-tel-${dia}" class="text-[11px] text-yellow-300 font-medium mt-1 ${facObj ? '' : 'hidden'}">${facObj ? `Tel: ${facObj.telefono} • Origen: ${facObj.origen}` : ''}</p>
+              <p id="dia-facilitador-tel-${dia}" class="text-[11px] text-yellow-300 font-medium mt-1 hidden"></p>
             </div>
             <div>
               <label class="block text-xs font-semibold text-white mb-1">Acción de Formación *</label>
               <select id="dia-accion-${dia}" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                ${opcionesAcc}
+                ${construirOpcionesAcciones(accVal)}
               </select>
             </div>
             <div>
               <label class="block text-xs font-semibold text-white mb-1">Cliente *</label>
               <select id="dia-cliente-${dia}" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                ${opcionesCli}
+                ${construirOpcionesClientes(cliVal)}
               </select>
             </div>
             <div>
@@ -1318,37 +1367,39 @@ function renderizarBloquesPorDia(estadoInicial = null) {
           </div>
 
           <div class="pt-3 border-t border-[#1e3a6e]">
-            <span class="block text-xs font-semibold text-white mb-2">2. Seleccione los apartados a cubrir ${cantDias > 1 ? `para el Día ${dia}` : 'para este facilitador'}:</span>
+            <span class="block text-xs font-semibold text-white mb-2">Apartados que aplican para el Día ${dia}:</span>
             <div class="flex flex-wrap gap-3">
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-traslado-${dia}" ${checks.traslado ? 'checked' : ''} onchange="renderizarBloquesPorDia()" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-dia-${dia}-traslado" ${chks.traslado ? 'checked' : ''} onchange="renderizarCardsDeDia(${dia})" class="rounded accent-yellow-400">
                 <span>Traslado</span>
               </label>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-hospedaje-${dia}" ${checks.hospedaje ? 'checked' : ''} onchange="renderizarBloquesPorDia()" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-dia-${dia}-hospedaje" ${chks.hospedaje ? 'checked' : ''} onchange="renderizarCardsDeDia(${dia})" class="rounded accent-yellow-400">
                 <span>Hospedaje</span>
               </label>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-viaticos-${dia}" ${checks.viaticos ? 'checked' : ''} onchange="renderizarBloquesPorDia()" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-dia-${dia}-viaticos" ${chks.viaticos ? 'checked' : ''} onchange="renderizarCardsDeDia(${dia})" class="rounded accent-yellow-400">
                 <span>Viáticos</span>
               </label>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-alimentacion-${dia}" ${checks.alimentacion ? 'checked' : ''} onchange="renderizarBloquesPorDia()" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-dia-${dia}-alimentacion" ${chks.alimentacion ? 'checked' : ''} onchange="renderizarCardsDeDia(${dia})" class="rounded accent-yellow-400">
                 <span>Alimentación</span>
               </label>
             </div>
           </div>
         </div>
 
-        <div id="cards-dia-${dia}" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          ${cardsHtml || `<div class="lg:col-span-2 card p-5 text-center text-xs text-blue-200">Sin apartados marcados para el Día ${dia}.</div>`}
-        </div>
+        <div id="cards-dia-${dia}" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
       </div>
     `;
   }
 
-  cont.innerHTML = bloquesHtml;
-  actualizarTotalFormulario();
+  cont.innerHTML = htmlBloques;
+
+  for (let dia = 1; dia <= cantDias; dia++) {
+    mostrarTelefonoFacilitadorDia(dia);
+    renderizarCardsDeDia(dia, cardsMap);
+  }
 }
 
 function agregarFilaViaticoEn(listaId, concepto = '', costo = '') {
@@ -1364,7 +1415,7 @@ function agregarFilaViaticoEn(listaId, concepto = '', costo = '') {
   lista.appendChild(row);
 }
 
-function agregarFilaAlimentacionEn(listaId, dia = 1, fecha = '', des = '', alm = '', cen = '') {
+function agregarFilaAlimentacionEn(listaId, diaNum = 1, fecha = '', des = '', alm = '', cen = '') {
   const lista = document.getElementById(listaId);
   if (!lista) return;
   let fechaSugerida = fecha;
@@ -1373,7 +1424,7 @@ function agregarFilaAlimentacionEn(listaId, dia = 1, fecha = '', des = '', alm =
     if (prevFechas.length > 0 && prevFechas[prevFechas.length - 1].value) {
       fechaSugerida = sumarUnDiaISO(prevFechas[prevFechas.length - 1].value);
     } else {
-      fechaSugerida = document.getElementById(`dia-fecha-${dia}`)?.value || new Date().toISOString().split('T')[0];
+      fechaSugerida = document.getElementById(`dia-fecha-${diaNum}`)?.value || new Date().toISOString().split('T')[0];
     }
   }
 
@@ -1448,7 +1499,7 @@ function editarExpediente(expId) {
   document.getElementById('banner-edicion').classList.remove('hidden');
   document.getElementById('btn-submit-registro').textContent = `Guardar Cambios (${exp.id})`;
 
-  const cantDias = exp.cantidadDias || 1;
+  const cantDias = Math.max(1, parseInt(exp.cantidadDias, 10) || 1);
   document.getElementById('reg-cantidad-dias').value = cantDias;
   document.getElementById('reg-tasa-dolar').value = exp.tasaDolar > 0 ? Number(exp.tasaDolar).toFixed(2) : '';
 
@@ -1470,14 +1521,14 @@ function editarExpediente(expId) {
   }
 
   const segsActivos = obtenerSegmentosActivos(exp);
-  const diasInit = {};
-  const tarjetasInit = {};
+  const diasMap = {};
+  const cardsMap = {};
 
-  for (let d = 1; d <= cantDias; d++) {
-    const segsDia = segsActivos.filter(s => (s.diaNumero || 1) === d);
+  for (let dia = 1; dia <= cantDias; dia++) {
+    const segsDia = segsActivos.filter(s => (s.diaNumero || 1) === dia);
     const ref = segsDia[0] || {};
-    diasInit[d] = {
-      fecha: ref.fechaDia || sumarDiasISO(exp.fechaAsignacion, d - 1),
+    diasMap[dia] = {
+      fecha: ref.fechaDia || sumarDiasISO(exp.fechaAsignacion, dia - 1),
       facilitador: ref.facilitadorDia || exp.facilitador || '',
       accion: ref.accionDia || exp.accion || '',
       cliente: ref.clienteDia || exp.cliente || '',
@@ -1502,35 +1553,35 @@ function editarExpediente(expId) {
     }
     if (s.tipo === 'traslado') {
       const partes = (s.detalle || '').split('→').map(x => x.trim());
-      tarjetasInit[key] = {
+      cardsMap[key] = {
         origen: partes[0] || '',
         destino: partes[1] || '',
         chofer: s.chofer || '',
-        fechaInicio: s.fechaInicio || diasInit[dia]?.fecha || exp.fechaAsignacion,
-        fechaFin: s.fechaFin || diasInit[dia]?.fecha || exp.fechaAsignacion,
+        fechaInicio: s.fechaInicio || exp.fechaAsignacion,
+        fechaFin: s.fechaFin || exp.fechaAsignacion,
         costo: s.costo,
         estatus: s.estatus,
         comprobanteNombre: s.comprobanteNombre || ''
       };
     } else if (s.tipo === 'hospedaje') {
-      tarjetasInit[key] = {
+      cardsMap[key] = {
         lugar: s.detalle || '',
-        fechaInicio: s.fechaInicio || diasInit[dia]?.fecha || exp.fechaAsignacion,
-        fechaFin: s.fechaFin || diasInit[dia]?.fecha || exp.fechaAsignacion,
+        fechaInicio: s.fechaInicio || exp.fechaAsignacion,
+        fechaFin: s.fechaFin || exp.fechaAsignacion,
         costo: s.costo,
         estatus: s.estatus,
         comprobanteNombre: s.comprobanteNombre || ''
       };
     } else if (s.tipo === 'viaticos') {
-      tarjetasInit[key] = {
-        fechaInicio: s.fechaInicio || diasInit[dia]?.fecha || exp.fechaAsignacion,
-        fechaFin: s.fechaFin || diasInit[dia]?.fecha || exp.fechaAsignacion,
+      cardsMap[key] = {
+        fechaInicio: s.fechaInicio || exp.fechaAsignacion,
+        fechaFin: s.fechaFin || exp.fechaAsignacion,
         items: Array.isArray(s.items) ? s.items : [],
         estatus: s.estatus,
         comprobanteNombre: s.comprobanteNombre || ''
       };
     } else if (s.tipo === 'alimentacion') {
-      tarjetasInit[key] = {
+      cardsMap[key] = {
         dias: Array.isArray(s.dias) ? s.dias : [],
         estatus: s.estatus,
         comprobanteNombre: s.comprobanteNombre || ''
@@ -1538,7 +1589,7 @@ function editarExpediente(expId) {
     }
   });
 
-  renderizarBloquesPorDia({ dias: diasInit, tarjetas: tarjetasInit });
+  renderizarBloquesPorDia({ diasMap, cardsMap });
   cambiarTipoComprobanteForm();
   switchTab('registro');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1556,7 +1607,7 @@ function cancelarEdicion() {
   quitarArchivoOperacion();
   inicializarFechasPorDefecto();
   actualizarUITasa();
-  renderizarBloquesPorDia({ dias: {}, tarjetas: {} });
+  renderizarBloquesPorDia({ diasMap: {}, cardsMap: {} });
   cambiarTipoComprobanteForm();
 }
 
@@ -1569,21 +1620,24 @@ async function guardarRegistro(e) {
   const cantidadDias = Math.max(1, parseInt(document.getElementById('reg-cantidad-dias').value, 10) || 1);
   const tasaDolar = parseFloat(document.getElementById('reg-tasa-dolar').value) || 0;
 
-  // Datos del Día 1 para la cabecera del expediente
-  const fechaAsignacion = document.getElementById('dia-fecha-1')?.value || '';
-  const facilitador = document.getElementById('dia-facilitador-1')?.value || '';
-  const accion = document.getElementById('dia-accion-1')?.value || '';
-  const cliente = document.getElementById('dia-cliente-1')?.value || '';
-  const lugar = (document.getElementById('dia-lugar-1')?.value || '').trim();
+  const datosPorDia = {};
+  for (let dia = 1; dia <= cantidadDias; dia++) {
+    const fechaDia = document.getElementById(`dia-fecha-${dia}`)?.value || '';
+    const facilitadorDia = document.getElementById(`dia-facilitador-${dia}`)?.value || '';
+    const accionDia = document.getElementById(`dia-accion-${dia}`)?.value || '';
+    const clienteDia = document.getElementById(`dia-cliente-${dia}`)?.value || '';
+    const lugarDia = document.getElementById(`dia-lugar-${dia}`)?.value.trim() || '';
 
-  if (!fechaAsignacion || !facilitador || !accion || !cliente || !lugar) {
-    showToast('Complete todos los datos de la asignación del Día 1.', 'error');
-    return;
+    if (!fechaDia || !facilitadorDia || !accionDia || !clienteDia || !lugarDia) {
+      showToast(`Complete todos los datos de la asignación del Día ${dia}.`, 'error');
+      return;
+    }
+    datosPorDia[dia] = { fechaDia, facilitadorDia, accionDia, clienteDia, lugarDia };
   }
 
   const cards = Array.from(document.querySelectorAll('.seg-card-dinamica'));
   if (cards.length === 0) {
-    showToast('Seleccione al menos un apartado logístico.', 'error');
+    showToast('Seleccione al menos un apartado logístico en alguno de los días.', 'error');
     return;
   }
 
@@ -1594,7 +1648,7 @@ async function guardarRegistro(e) {
     const tipoComprobante = obtenerTipoComprobanteForm();
     const compInp = document.getElementById('reg-comprobante-file');
     let compInfo = null;
-    if (tipoComprobante === 'general' && compInp.files && compInp.files[0]) {
+    if (tipoComprobante === 'general' && compInp && compInp.files && compInp.files[0]) {
       compInfo = await subirArchivoComprobante(compInp.files[0]);
     }
 
@@ -1605,12 +1659,7 @@ async function guardarRegistro(e) {
       const diaNumero = parseInt(card.getAttribute('data-dia'), 10) || 1;
       const key = `${seg}_${diaNumero}`;
       const estatus = card.querySelector('.seg-estatus')?.value || 'Pendiente';
-
-      const fechaDia = document.getElementById(`dia-fecha-${diaNumero}`)?.value || fechaAsignacion;
-      const facilitadorDia = document.getElementById(`dia-facilitador-${diaNumero}`)?.value || facilitador;
-      const accionDia = document.getElementById(`dia-accion-${diaNumero}`)?.value || accion;
-      const clienteDia = document.getElementById(`dia-cliente-${diaNumero}`)?.value || cliente;
-      const lugarDia = (document.getElementById(`dia-lugar-${diaNumero}`)?.value || lugar).trim();
+      const metaDia = datosPorDia[diaNumero] || datosPorDia[1];
 
       const provCred = creditoSeleccionadoPorTarjeta[key] || null;
       const esCredito = Boolean(provCred && provCred.db_id);
@@ -1627,51 +1676,76 @@ async function guardarRegistro(e) {
         }
       }
 
-      const metaDia = { fechaDia, facilitadorDia, accionDia, clienteDia, lugarDia };
-
       if (seg === 'traslado') {
         const origen = card.querySelector('.seg-traslado-origen')?.value.trim() || 'Origen';
         const destino = card.querySelector('.seg-traslado-destino')?.value.trim() || 'Destino';
         const chofer = card.querySelector('.seg-traslado-chofer')?.value.trim() || 'No especificado';
-        const fechaInicio = card.querySelector('.seg-traslado-f-ini')?.value || fechaDia;
-        const fechaFin = card.querySelector('.seg-traslado-f-fin')?.value || fechaDia;
+        const fechaInicio = card.querySelector('.seg-traslado-f-ini')?.value || metaDia.fechaDia;
+        const fechaFin = card.querySelector('.seg-traslado-f-fin')?.value || metaDia.fechaDia;
         const costo = parseFloat(card.querySelector('.seg-costo-input')?.value) || 0;
         segmentosLista.push({
-          tipo: 'traslado', diaNumero, detalle: `${origen} → ${destino}`, chofer,
-          fechaInicio, fechaFin, costo, estatus, esCredito,
+          tipo: 'traslado',
+          diaNumero,
+          ...metaDia,
+          detalle: `${origen} → ${destino}`,
+          chofer,
+          fechaInicio,
+          fechaFin,
+          costo,
+          estatus,
+          esCredito,
           proveedorCreditoId: esCredito ? provCred.db_id : null,
-          ...metaDia, ...compSegObj
+          ...compSegObj
         });
       } else if (seg === 'hospedaje') {
         const detalle = card.querySelector('.seg-hospedaje-lugar')?.value.trim() || 'Hospedaje asignado';
-        const fechaInicio = card.querySelector('.seg-hospedaje-f-ini')?.value || fechaDia;
-        const fechaFin = card.querySelector('.seg-hospedaje-f-fin')?.value || fechaDia;
+        const fechaInicio = card.querySelector('.seg-hospedaje-f-ini')?.value || metaDia.fechaDia;
+        const fechaFin = card.querySelector('.seg-hospedaje-f-fin')?.value || metaDia.fechaDia;
         const costo = parseFloat(card.querySelector('.seg-costo-input')?.value) || 0;
         segmentosLista.push({
-          tipo: 'hospedaje', diaNumero, detalle, fechaInicio, fechaFin, costo, estatus, esCredito,
+          tipo: 'hospedaje',
+          diaNumero,
+          ...metaDia,
+          detalle,
+          fechaInicio,
+          fechaFin,
+          costo,
+          estatus,
+          esCredito,
           proveedorCreditoId: esCredito ? provCred.db_id : null,
-          ...metaDia, ...compSegObj
+          ...compSegObj
         });
       } else if (seg === 'viaticos') {
-        const fechaInicio = card.querySelector('.seg-viaticos-f-ini')?.value || fechaDia;
-        const fechaFin = card.querySelector('.seg-viaticos-f-fin')?.value || fechaDia;
+        const fechaInicio = card.querySelector('.seg-viaticos-f-ini')?.value || metaDia.fechaDia;
+        const fechaFin = card.querySelector('.seg-viaticos-f-fin')?.value || metaDia.fechaDia;
         const items = [];
         let vTotal = 0;
         card.querySelectorAll('.viatico-row').forEach(row => {
           const con = row.querySelector('.v-concepto')?.value.trim() || 'Viático general';
           const cos = parseFloat(row.querySelector('.v-costo')?.value) || 0;
-          if (cos > 0) { items.push({ concepto: con, costo: cos }); vTotal += cos; }
+          if (cos > 0) {
+            items.push({ concepto: con, costo: cos });
+            vTotal += cos;
+          }
         });
         segmentosLista.push({
-          tipo: 'viaticos', diaNumero, fechaInicio, fechaFin, items, costo: vTotal, estatus, esCredito,
+          tipo: 'viaticos',
+          diaNumero,
+          ...metaDia,
+          fechaInicio,
+          fechaFin,
+          items,
+          costo: vTotal,
+          estatus,
+          esCredito,
           proveedorCreditoId: esCredito ? provCred.db_id : null,
-          ...metaDia, ...compSegObj
+          ...compSegObj
         });
       } else if (seg === 'alimentacion') {
         const dias = [];
         let alimTotal = 0;
         card.querySelectorAll('.alim-day-row').forEach(row => {
-          const f = row.querySelector('.alim-fecha')?.value || fechaDia;
+          const f = row.querySelector('.alim-fecha')?.value || metaDia.fechaDia;
           const d = parseFloat(row.querySelector('.alim-des')?.value) || 0;
           const a = parseFloat(row.querySelector('.alim-alm')?.value) || 0;
           const c = parseFloat(row.querySelector('.alim-cen')?.value) || 0;
@@ -1682,20 +1756,27 @@ async function guardarRegistro(e) {
           }
         });
         segmentosLista.push({
-          tipo: 'alimentacion', diaNumero, dias, costo: alimTotal, estatus, esCredito,
+          tipo: 'alimentacion',
+          diaNumero,
+          ...metaDia,
+          dias,
+          costo: alimTotal,
+          estatus,
+          esCredito,
           proveedorCreditoId: esCredito ? provCred.db_id : null,
-          ...metaDia, ...compSegObj
+          ...compSegObj
         });
       }
     }
 
+    const d1 = datosPorDia[1];
     const payloadEnvio = {
-      fechaAsignacion,
+      fechaAsignacion: d1.fechaDia,
       cantidadDias,
-      facilitador,
-      accion,
-      cliente,
-      lugar,
+      facilitador: d1.facilitadorDia,
+      accion: d1.accionDia,
+      cliente: d1.clienteDia,
+      lugar: d1.lugarDia,
       tasaDolar,
       tipoComprobante,
       segmentosLista
@@ -1764,17 +1845,16 @@ function coincideRangoExpediente(exp, periodo) {
   if (!periodo || periodo.tipo === 'TODOS' || !periodo.inicio || !periodo.fin) return true;
   if (exp.fechaAsignacion >= periodo.inicio && exp.fechaAsignacion <= periodo.fin) return true;
 
-  for (const k of ['traslado', 'hospedaje', 'viaticos']) {
-    const seg = exp.segmentos[k];
-    if (!seg.activo) continue;
-    const sIni = seg.fechaInicio || seg.fechaFin;
-    const sFin = seg.fechaFin || seg.fechaInicio;
-    if (sIni && sFin && sIni <= periodo.fin && sFin >= periodo.inicio) return true;
-  }
-
-  const alim = exp.segmentos.alimentacion;
-  if (alim.activo && Array.isArray(alim.dias)) {
-    if (alim.dias.some(d => d.fecha && d.fecha >= periodo.inicio && d.fecha <= periodo.fin)) return true;
+  const segs = obtenerSegmentosActivos(exp);
+  for (const seg of segs) {
+    if (seg.fechaDia && seg.fechaDia >= periodo.inicio && seg.fechaDia <= periodo.fin) return true;
+    if (seg.tipo === 'alimentacion' && Array.isArray(seg.dias)) {
+      if (seg.dias.some(d => d.fecha && d.fecha >= periodo.inicio && d.fecha <= periodo.fin)) return true;
+    } else {
+      const sIni = seg.fechaInicio || seg.fechaFin;
+      const sFin = seg.fechaFin || seg.fechaInicio;
+      if (sIni && sFin && sIni <= periodo.fin && sFin >= periodo.inicio) return true;
+    }
   }
   return false;
 }
@@ -1883,17 +1963,20 @@ function renderControlFacilitadores() {
     if (fCli !== 'TODOS' && exp.cliente !== fCli) return false;
     if (!coincideRangoExpediente(exp, periodo)) return false;
 
+    const segsExp = obtenerSegmentosActivos(exp);
+
     if (qLugar) {
-      const lugaresTexto = norm(`${exp.lugar} ${exp.segmentos.traslado.detalle} ${exp.segmentos.hospedaje.detalle}`);
+      const lugaresSegs = segsExp.map(sg => `${sg.lugarDia || ''} ${sg.detalle || ''}`).join(' ');
+      const lugaresTexto = norm(`${exp.lugar} ${lugaresSegs}`);
       if (!lugaresTexto.includes(qLugar)) return false;
     }
 
     if (qBusq) {
-      const s = exp.segmentos;
-      const vConceptos = s.viaticos.items.map(i => i.concepto).join(' ');
-      const estatusTextos = [s.traslado, s.hospedaje, s.viaticos, s.alimentacion]
-        .filter(seg => seg.activo).map(seg => seg.estatus).join(' ');
-      const blob = norm(`${exp.id} ${exp.facilitador} ${exp.telefonoFacilitador} ${exp.accion} ${exp.cliente} ${exp.lugar} ${exp.comprobanteNombre} ${s.traslado.detalle} ${s.traslado.chofer || ''} ${s.hospedaje.detalle} ${vConceptos} ${estatusTextos}`);
+      const segsTexto = segsExp.map(sg => {
+        const itemsTxt = Array.isArray(sg.items) ? sg.items.map(i => i.concepto || '').join(' ') : '';
+        return `${sg.detalle || ''} ${sg.chofer || ''} ${sg.estatus || ''} ${sg.accionDia || ''} ${sg.facilitadorDia || ''} ${sg.clienteDia || ''} ${sg.lugarDia || ''} ${sg.proveedorCreditoNombre || ''} ${itemsTxt}`;
+      }).join(' ');
+      const blob = norm(`${exp.id} ${exp.facilitador} ${exp.telefonoFacilitador} ${exp.accion} ${exp.cliente} ${exp.lugar} ${exp.comprobanteNombre} ${segsTexto}`);
       if (!blob.includes(qBusq)) return false;
     }
 
@@ -1945,8 +2028,7 @@ function renderControlFacilitadores() {
         rangoFechas = alimInfo.sub;
       }
 
-      const extraFormacion = (cantDias > 1 && seg.accionDia) ? ` • Formación: ${seg.accionDia}` : '';
-      return renderFilaSegmento(exp, seg, nombreCol, detalle, `${rangoFechas}${extraFormacion}`);
+      return renderFilaSegmento(exp, seg, nombreCol, detalle, rangoFechas);
     }).join('');
 
     const esPorApartado = exp.tipoComprobante === 'apartado';
@@ -1999,4 +2081,1028 @@ function renderControlFacilitadores() {
             </div>
             <div class="text-left sm:text-right">
               <span class="text-xs text-blue-200 block">Total Operación</span>
-              <span class="text-lg font-bold text-yellow-400 leading-tight
+              <span class="text-lg font-bold text-yellow-400 leading-tight block">$${totalExp.toFixed(2)}</span>
+              <span class="text-xs font-semibold text-blue-200 block">${exp.tasaDolar > 0 ? formatearBs(totalExp * exp.tasaDolar) : 'Sin tasa'}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="editarExpediente('${exp.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-yellow-400/50 bg-yellow-400/10 hover:bg-yellow-400 hover:text-slate-950 text-yellow-300 transition">
+                Editar
+              </button>
+              ${(usuarioActual && (usuarioActual.rol === 'superadmin' || usuarioActual.rol === 'admin'))
+                ? `<button type="button" onclick="borrarExpediente('${exp.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold border border-red-500/40 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white transition" title="Solo administrador">
+                    Borrar
+                  </button>`
+                : ''
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-yellow-300 uppercase bg-[#0b172a] border-b border-[#1e3a6e]">
+              <tr>
+                <th class="px-5 py-2.5">Segmento</th>
+                <th class="px-5 py-2.5">Detalle y Fechas</th>
+                ${esPorApartado ? '<th class="px-5 py-2.5">Comprobante</th>' : ''}
+                <th class="px-5 py-2.5 text-right">Costo</th>
+                <th class="px-5 py-2.5">Estatus Independiente</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#1e3a6e] text-white">${filasHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  });
+}
+
+function renderFilaSegmento(exp, seg, nombre, detalle, rangoFechas) {
+  const badgeClass = seg.estatus === 'Pagado' ? 'badge-pagado' : (seg.estatus === 'En Proceso' ? 'badge-proceso' : 'badge-pendiente');
+  const esPorApartado = exp.tipoComprobante === 'apartado';
+  const tieneCompSeg = Boolean(seg.comprobanteNombre && seg.comprobanteUrl);
+  const segIdArg = seg.segId || 'null';
+  const diaNum = seg.diaNumero || 1;
+
+  const badgeCredito = seg.esCredito
+    ? `<span class="inline-flex items-center gap-1 mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+        A crédito: ${seg.proveedorCreditoNombre || 'Proveedor'}${seg.montoAbonado > 0 ? ` • Abonado: $${Number(seg.montoAbonado).toFixed(2)}` : ''}
+       </span>`
+    : '';
+
+  const compCeldaHtml = esPorApartado
+    ? `<td class="px-5 py-3 whitespace-nowrap">
+        ${tieneCompSeg
+          ? `<div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40">
+              <a href="${seg.comprobanteUrl}" target="_blank" class="text-[11px] text-emerald-300 hover:underline font-semibold truncate max-w-[130px]" title="${seg.comprobanteNombre}">${seg.comprobanteNombre}</a>
+              <label class="text-[10px] text-yellow-300 hover:text-yellow-200 cursor-pointer underline">
+                Cambiar
+                <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', ${segIdArg}, '${seg.tipo}', ${diaNum}, this)">
+              </label>
+            </div>`
+          : `<label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 cursor-pointer transition">
+              <span>Subir</span>
+              <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', ${segIdArg}, '${seg.tipo}', ${diaNum}, this)">
+            </label>`
+        }
+      </td>`
+    : '';
+
+  return `
+    <tr class="hover:bg-[#172e54]/60">
+      <td class="px-5 py-3 font-semibold text-white whitespace-nowrap">
+        <div>${nombre}</div>
+        ${badgeCredito}
+      </td>
+      <td class="px-5 py-3">
+        ${(exp.cantidadDias > 1 && seg.accionDia) ? `<p class="text-[11px] font-bold text-yellow-300 mb-0.5">Formación: ${seg.accionDia}${seg.lugarDia && seg.lugarDia !== exp.lugar ? ` • ${seg.lugarDia}` : ''}</p>` : ''}
+        <p class="text-white text-xs font-medium">${detalle}</p>
+        ${rangoFechas ? `<p class="text-[11px] text-blue-200 mt-0.5">${rangoFechas}</p>` : ''}
+      </td>
+      ${compCeldaHtml}
+      <td class="px-5 py-3 text-right whitespace-nowrap">
+        <p class="font-bold text-yellow-300">$${Number(seg.costo || 0).toFixed(2)}</p>
+        <p class="text-[11px] text-blue-200">${exp.tasaDolar > 0 ? formatearBs(seg.costo * exp.tasaDolar) : '—'}</p>
+      </td>
+      <td class="px-5 py-3 whitespace-nowrap">
+        <select onchange="cambiarEstatusExpediente('${exp.id}', ${segIdArg}, '${seg.tipo}', ${diaNum}, this)" class="text-xs font-semibold rounded-full px-3 py-1 cursor-pointer focus:outline-none ${badgeClass}">
+          <option value="Pendiente" ${seg.estatus === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+          <option value="En Proceso" ${seg.estatus === 'En Proceso' ? 'selected' : ''}>En Proceso</option>
+          <option value="Pagado" ${seg.estatus === 'Pagado' ? 'selected' : ''}>Pagado</option>
+        </select>
+      </td>
+    </tr>
+  `;
+}
+
+async function subirComprobanteSegmento(expId, segId, segKey, diaNumero, input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  const exp = expedientes.find(e => e.id === expId);
+  if (!exp) return;
+
+  showToast(`Subiendo comprobante de ${segKey} ("${file.name}")...`);
+
+  try {
+    const uploadRes = await subirArchivoComprobante(file);
+    const patchRes = await fetch(API_ENDPOINTS.expedientes, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codigo: expId,
+        operacion: 'comprobante_segmento',
+        segId,
+        segKey,
+        diaNumero,
+        comprobanteNombre: uploadRes.comprobanteNombre,
+        comprobanteUrl: uploadRes.comprobanteUrl
+      })
+    });
+
+    if (manejarRespuestaSeguridad(patchRes)) return;
+
+    const data = await patchRes.json();
+    if (!patchRes.ok) {
+      throw new Error(data.error || 'No se pudo vincular el comprobante del apartado.');
+    }
+
+    const segObj = obtenerSegmentosActivos(exp).find(s => (segId && s.segId === segId) || (s.tipo === segKey && (s.diaNumero || 1) === diaNumero));
+    if (segObj) {
+      segObj.comprobanteNombre = uploadRes.comprobanteNombre;
+      segObj.comprobanteUrl = uploadRes.comprobanteUrl;
+    }
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    showToast(`Comprobante de ${segKey} (Día ${diaNumero}) cargado en ${exp.id}.`);
+    renderControlFacilitadores();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function subirComprobanteOperacion(expId, input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  const exp = expedientes.find(e => e.id === expId);
+  if (!exp) return;
+
+  showToast(`Subiendo comprobante "${file.name}"...`);
+
+  try {
+    const uploadRes = await subirArchivoComprobante(file);
+    const patchRes = await fetch(API_ENDPOINTS.expedientes, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codigo: expId,
+        operacion: 'comprobante',
+        comprobanteNombre: uploadRes.comprobanteNombre,
+        comprobanteUrl: uploadRes.comprobanteUrl
+      })
+    });
+
+    if (manejarRespuestaSeguridad(patchRes)) return;
+
+    const data = await patchRes.json();
+    if (!patchRes.ok) {
+      throw new Error(data.error || 'No se pudo vincular el comprobante.');
+    }
+
+    exp.comprobanteNombre = uploadRes.comprobanteNombre;
+    exp.comprobanteUrl = uploadRes.comprobanteUrl;
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    showToast(`Comprobante único cargado en ${exp.id}. Estatus desbloqueados en todos sus apartados.`);
+    renderControlFacilitadores();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function borrarExpediente(expId) {
+  if (!usuarioActual || (usuarioActual.rol !== 'superadmin' && usuarioActual.rol !== 'admin')) {
+    showToast('Solo el administrador puede borrar controles por facilitador.', 'error');
+    return;
+  }
+
+  if (!confirm(`¿Seguro que desea eliminar permanentemente el expediente ${expId}? Esta acción no se puede deshacer.`)) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ENDPOINTS.expedientes}?codigo=${encodeURIComponent(expId)}`, {
+      method: 'DELETE'
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo eliminar el expediente.');
+    }
+
+    expedientes = expedientes.filter(e => e.id !== expId);
+    expedientesDeseleccionados.delete(expId);
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    showToast(`Expediente ${expId} eliminado correctamente.`);
+    renderControlFacilitadores();
+    renderDashboard();
+    renderMovimientos();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function cambiarEstatusExpediente(expId, segId, segKey, diaNumero, selectEl) {
+  const exp = expedientes.find(e => e.id === expId);
+  if (!exp) return;
+  const seg = obtenerSegmentosActivos(exp).find(s => (segId && s.segId === segId) || (s.tipo === segKey && (s.diaNumero || 1) === diaNumero));
+  if (!seg) return;
+  const anterior = seg.estatus;
+  const nuevoEstatus = selectEl.value;
+
+  if (nuevoEstatus === 'Pagado') {
+    if (exp.tipoComprobante === 'apartado' && !seg.comprobanteUrl) {
+      selectEl.value = anterior;
+      showToast(`Acción denegada: Suba primero el comprobante de ${segKey} (Día ${diaNumero}) en ${exp.id} para marcarlo como Pagado.`, 'error');
+      return;
+    }
+    if (exp.tipoComprobante !== 'apartado' && !exp.comprobanteUrl) {
+      selectEl.value = anterior;
+      showToast(`Acción denegada: Suba primero el Comprobante General de la operación ${exp.id} para marcarlo como Pagado.`, 'error');
+      return;
+    }
+  }
+
+  selectEl.disabled = true;
+
+  try {
+    const patchRes = await fetch(API_ENDPOINTS.expedientes, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        codigo: expId,
+        operacion: 'estatus',
+        segId,
+        segKey,
+        diaNumero,
+        nuevoEstatus
+      })
+    });
+
+    if (manejarRespuestaSeguridad(patchRes)) return;
+
+    const data = await patchRes.json();
+    if (!patchRes.ok) {
+      throw new Error(data.error || 'Cambio de estatus bloqueado por el servidor.');
+    }
+
+    seg.estatus = nuevoEstatus;
+    if (data.movimiento) movimientos.unshift(data.movimiento);
+
+    showToast(`Estatus de ${segKey} actualizado a "${nuevoEstatus}".`);
+    renderControlFacilitadores();
+    renderDashboard();
+  } catch (err) {
+    selectEl.value = anterior;
+    showToast(err.message, 'error');
+  } finally {
+    selectEl.disabled = false;
+  }
+}
+
+// ==================== EXPORTACIÓN DE REPORTE PDF DE LA SELECCIÓN ====================
+function exportarReportePDF() {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    showToast('No se pudo cargar el generador PDF. Verifique su conexión.', 'error');
+    return;
+  }
+
+  const seleccionados = obtenerExpedientesSeleccionados();
+  if (seleccionados.length === 0) {
+    showToast('Seleccione al menos un expediente para exportar en PDF.', 'error');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const periodo = obtenerPeriodoSeleccionado();
+  const fFac = document.getElementById('filtro-facilitador').value;
+  const fCli = document.getElementById('filtro-cliente').value;
+  const qLugar = document.getElementById('filtro-lugar').value.trim();
+
+  doc.setFillColor(10, 22, 40);
+  doc.rect(0, 0, pageWidth, 26, 'F');
+  doc.setFillColor(250, 204, 21);
+  doc.rect(0, 26, pageWidth, 1.8, 'F');
+
+  doc.setTextColor(250, 204, 21);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('LOGIPAGOS', 14, 12);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(11);
+  doc.text('REPORTE DE CONTROL LOGÍSTICO — SELECCIÓN DE OPERACIONES', 14, 19);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(191, 219, 254);
+  doc.text(`Emitido: ${obtenerFechaHoraActual()}`, pageWidth - 14, 12, { align: 'right' });
+  doc.text(`Expedientes seleccionados: ${seleccionados.length}`, pageWidth - 14, 19, { align: 'right' });
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`Período: ${periodo.etiqueta}`, 14, 35);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const filtrosTexto = [
+    `Facilitador: ${fFac === 'TODOS' ? 'Todos / Selección manual' : fFac}`,
+    `Cliente: ${fCli === 'TODOS' ? 'Todos' : fCli}`,
+    `Lugar: ${qLugar || 'Todos'}`
+  ].join('   |   ');
+  doc.text(filtrosTexto, 14, 40.5);
+
+  const statsSeg = {
+    traslado: { nombre: 'Traslado', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    hospedaje: { nombre: 'Hospedaje', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    viaticos: { nombre: 'Viáticos', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    alimentacion: { nombre: 'Alimentación', Pendiente: 0, 'En Proceso': 0, Pagado: 0 }
+  };
+
+  const filasDetalle = [];
+  const etiquetasSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+
+  seleccionados.forEach(exp => {
+    const cantDias = exp.cantidadDias || 1;
+    obtenerSegmentosActivos(exp).forEach(seg => {
+      const k = seg.tipo;
+      if (!statsSeg[k]) return;
+      statsSeg[k][seg.estatus] += Number(seg.costo) || 0;
+      const compTexto = exp.tipoComprobante === 'apartado'
+        ? (seg.comprobanteNombre ? `Apartado: ${seg.comprobanteNombre}` : 'Sin comprobante')
+        : (exp.comprobanteNombre ? `General: ${exp.comprobanteNombre}` : 'Sin comprobante');
+
+      const areaTxt = cantDias > 1
+        ? `${etiquetasSeg[k]}\n(Día ${seg.diaNumero || 1})`
+        : etiquetasSeg[k];
+
+      let detalleTxt = '';
+      if (k === 'traslado') {
+        const choferTxt = seg.chofer && seg.chofer !== 'No especificado' ? `Chofer: ${seg.chofer}` : '';
+        const fechasTxt = `${seg.fechaInicio || '-'} / ${seg.fechaFin || '-'}`;
+        detalleTxt = [seg.detalle, choferTxt, fechasTxt].filter(Boolean).join('\n');
+      } else if (k === 'hospedaje') {
+        detalleTxt = `${seg.detalle}\n${seg.fechaInicio || '-'} al ${seg.fechaFin || '-'}`;
+      } else if (k === 'viaticos') {
+        const itemsTxt = (seg.items || []).map(i => `${i.concepto} ($${Number(i.costo || 0).toFixed(2)})`).join(', ') || 'Viáticos';
+        detalleTxt = `${itemsTxt}\n${seg.fechaInicio || '-'} al ${seg.fechaFin || '-'}`;
+      } else {
+        detalleTxt = (seg.dias || []).map(d => {
+          const c = [];
+          if (d.desayuno > 0) c.push(`D:$${Number(d.desayuno).toFixed(2)}`);
+          if (d.almuerzo > 0) c.push(`A:$${Number(d.almuerzo).toFixed(2)}`);
+          if (d.cena > 0) c.push(`C:$${Number(d.cena).toFixed(2)}`);
+          return `${d.fecha} [${c.join(' ') || '$0'}]`;
+        }).join('\n');
+      }
+
+      filasDetalle.push([
+        `${exp.id}\n${seg.fechaDia || exp.fechaAsignacion}`,
+        `${seg.facilitadorDia || exp.facilitador}\n${exp.telefonoFacilitador || ''}`,
+        `${seg.clienteDia || exp.cliente}\n${seg.lugarDia || exp.lugar}`,
+        seg.accionDia || exp.accion || 'Sin formación',
+        areaTxt,
+        detalleTxt,
+        compTexto,
+        seg.estatus,
+        `$${Number(seg.costo || 0).toFixed(2)}`
+      ]);
+    });
+  });
+
+  let totPend = 0, totProc = 0, totPag = 0;
+  Object.values(statsSeg).forEach(s => {
+    totPend += s.Pendiente; totProc += s['En Proceso']; totPag += s.Pagado;
+  });
+  const granTotal = totPend + totProc + totPag;
+
+  const kpis = [
+    { label: 'TOTAL SELECCIÓN', val: `$${granTotal.toFixed(2)}`, bg: [241, 245, 249], border: [15, 23, 42], text: [15, 23, 42] },
+    { label: 'TOTAL PAGADO', val: `$${totPag.toFixed(2)}`, bg: [236, 253, 245], border: [16, 185, 129], text: [6, 95, 70] },
+    { label: 'EN PROCESO', val: `$${totProc.toFixed(2)}`, bg: [239, 246, 255], border: [59, 130, 246], text: [30, 64, 175] },
+    { label: 'PENDIENTE POR PAGAR', val: `$${totPend.toFixed(2)}`, bg: [255, 251, 235], border: [245, 158, 11], text: [146, 64, 14] }
+  ];
+
+  const boxW = (pageWidth - 28 - 12) / 4;
+  kpis.forEach((k, idx) => {
+    const x = 14 + idx * (boxW + 4);
+    doc.setFillColor(...k.bg);
+    doc.setDrawColor(...k.border);
+    doc.roundedRect(x, 45, boxW, 15, 2, 2, 'FD');
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...k.text);
+    doc.text(k.label, x + 4, 50.5);
+    doc.setFontSize(11);
+    doc.text(k.val, x + 4, 57);
+  });
+
+  const bodyResumen = Object.values(statsSeg).map(s => {
+    const sub = s.Pendiente + s['En Proceso'] + s.Pagado;
+    return [
+      s.nombre,
+      `$${s.Pendiente.toFixed(2)}`,
+      `$${s['En Proceso'].toFixed(2)}`,
+      `$${s.Pagado.toFixed(2)}`,
+      `$${sub.toFixed(2)}`
+    ];
+  });
+  bodyResumen.push([
+    'TOTAL CONSOLIDADO',
+    `$${totPend.toFixed(2)}`,
+    `$${totProc.toFixed(2)}`,
+    `$${totPag.toFixed(2)}`,
+    `$${granTotal.toFixed(2)}`
+  ]);
+
+  doc.autoTable({
+    startY: 65,
+    head: [['Segmento Logístico', 'Pendiente', 'En Proceso', 'Pagado', 'Total Área']],
+    body: bodyResumen,
+    theme: 'grid',
+    styles: { fontSize: 8, cellPadding: 2.3 },
+    headStyles: { fillColor: [17, 34, 64], textColor: [250, 204, 21], fontStyle: 'bold' },
+    columnStyles: {
+      1: { halign: 'right' },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right', fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.row.index === bodyResumen.length - 1) {
+        data.cell.styles.fillColor = [241, 245, 249];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    }
+  });
+
+  doc.autoTable({
+    startY: doc.lastAutoTable.finalY + 7,
+    head: [['Expediente', 'Facilitador', 'Cliente / Lugar', 'Formación', 'Área', 'Detalle', 'Comprobante', 'Estatus', 'Costo']],
+    body: filasDetalle,
+    theme: 'striped',
+    styles: { fontSize: 7.2, cellPadding: 2.1, valign: 'middle' },
+    headStyles: { fillColor: [10, 22, 40], textColor: [255, 255, 255], fontStyle: 'bold' },
+    columnStyles: {
+      0: { cellWidth: 21 },
+      1: { cellWidth: 30 },
+      2: { cellWidth: 29 },
+      3: { cellWidth: 40, fontStyle: 'bold', textColor: [17, 34, 64], fillColor: [254, 249, 195] },
+      4: { cellWidth: 20, fontStyle: 'bold' },
+      5: { cellWidth: 'auto' },
+      6: { cellWidth: 30 },
+      7: { cellWidth: 19, halign: 'center', fontStyle: 'bold' },
+      8: { cellWidth: 19, halign: 'right', fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head' && data.column.index === 3) {
+        data.cell.styles.textColor = [250, 204, 21];
+      }
+      if (data.section === 'body' && data.column.index === 7) {
+        const val = data.cell.raw;
+        if (val === 'Pagado') data.cell.styles.textColor = [5, 150, 105];
+        else if (val === 'En Proceso') data.cell.styles.textColor = [29, 78, 216];
+        else data.cell.styles.textColor = [180, 83, 9];
+      }
+    }
+  });
+
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('LogiPagos — Sistema de Control Logístico y Estatus de Pagos', 14, doc.internal.pageSize.getHeight() - 7);
+    doc.text(`Página ${i} de ${totalPages}`, pageWidth - 14, doc.internal.pageSize.getHeight() - 7, { align: 'right' });
+  }
+
+  const nombreArchivo = `Reporte_Seleccion_LogiPagos_${periodo.slug}.pdf`;
+  doc.save(nombreArchivo);
+  showToast(`Reporte "${nombreArchivo}" exportado (${seleccionados.length} expedientes).`);
+}
+
+// ==================== DASHBOARD Y GRÁFICAS ====================
+function renderDashboard() {
+  const stats = {
+    traslado: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    hospedaje: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    viaticos: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
+    alimentacion: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 }
+  };
+
+  expedientes.forEach(exp => {
+    obtenerSegmentosActivos(exp).forEach(seg => {
+      if (stats[seg.tipo]) stats[seg.tipo][seg.estatus] += Number(seg.costo) || 0;
+    });
+  });
+
+  let totPendiente = 0, totProceso = 0, totPagado = 0;
+  Object.values(stats).forEach(s => {
+    totPendiente += s.Pendiente; totProceso += s['En Proceso']; totPagado += s.Pagado;
+  });
+  const granTotal = totPendiente + totProceso + totPagado;
+
+  document.getElementById('kpi-total').textContent = `$${granTotal.toFixed(2)}`;
+  document.getElementById('kpi-count').textContent = `${expedientes.length} expedientes activos`;
+  document.getElementById('kpi-pagado').textContent = `$${totPagado.toFixed(2)}`;
+  document.getElementById('kpi-proceso').textContent = `$${totProceso.toFixed(2)}`;
+  document.getElementById('kpi-pendiente').textContent = `$${totPendiente.toFixed(2)}`;
+
+  const nombres = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+  const tbody = document.getElementById('dashboard-segment-table');
+  tbody.innerHTML = '';
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
+    const s = stats[k];
+    const sum = s.Pendiente + s['En Proceso'] + s.Pagado;
+    tbody.innerHTML += `
+      <tr class="hover:bg-[#172e54]/50">
+        <td class="px-5 py-3 font-semibold text-white">${nombres[k]}</td>
+        <td class="px-5 py-3 text-right text-amber-300">$${s.Pendiente.toFixed(2)}</td>
+        <td class="px-5 py-3 text-right text-sky-300">$${s['En Proceso'].toFixed(2)}</td>
+        <td class="px-5 py-3 text-right text-emerald-300">$${s.Pagado.toFixed(2)}</td>
+        <td class="px-5 py-3 text-right font-bold text-yellow-400">$${sum.toFixed(2)}</td>
+      </tr>
+    `;
+  });
+
+  const ctx1 = document.getElementById('chartSegmentos').getContext('2d');
+  if (chartSegmentosInstance) chartSegmentosInstance.destroy();
+  chartSegmentosInstance = new Chart(ctx1, {
+    type: 'bar',
+    data: {
+      labels: ['Traslado', 'Hospedaje', 'Viáticos', 'Alimentación'],
+      datasets: [
+        { label: 'Pagado', data: [stats.traslado.Pagado, stats.hospedaje.Pagado, stats.viaticos.Pagado, stats.alimentacion.Pagado], backgroundColor: '#10b981', borderRadius: 4 },
+        { label: 'En Proceso', data: [stats.traslado['En Proceso'], stats.hospedaje['En Proceso'], stats.viaticos['En Proceso'], stats.alimentacion['En Proceso']], backgroundColor: '#3b82f6', borderRadius: 4 },
+        { label: 'Pendiente', data: [stats.traslado.Pendiente, stats.hospedaje.Pendiente, stats.viaticos.Pendiente, stats.alimentacion.Pendiente], backgroundColor: '#f59e0b', borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#ffffff' } }
+      },
+      scales: {
+        x: { stacked: true, grid: { display: false }, ticks: { color: '#ffffff' } },
+        y: { stacked: true, beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.12)' }, ticks: { color: '#ffffff' } }
+      }
+    }
+  });
+
+  const ctx2 = document.getElementById('chartProporcion').getContext('2d');
+  if (chartProporcionInstance) chartProporcionInstance.destroy();
+  chartProporcionInstance = new Chart(ctx2, {
+    type: 'doughnut',
+    data: {
+      labels: ['Traslado', 'Hospedaje', 'Viáticos', 'Alimentación'],
+      datasets: [{
+        data: [
+          stats.traslado.Pendiente + stats.traslado['En Proceso'] + stats.traslado.Pagado,
+          stats.hospedaje.Pendiente + stats.hospedaje['En Proceso'] + stats.hospedaje.Pagado,
+          stats.viaticos.Pendiente + stats.viaticos['En Proceso'] + stats.viaticos.Pagado,
+          stats.alimentacion.Pendiente + stats.alimentacion['En Proceso'] + stats.alimentacion.Pagado
+        ],
+        backgroundColor: ['#0284c7', '#4f46e5', '#0d9488', '#f59e0b'],
+        borderWidth: 2,
+        borderColor: '#112240'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '65%',
+      plugins: { legend: { position: 'bottom', labels: { color: '#ffffff' } } }
+    }
+  });
+}
+
+// ==================== MOVIMIENTOS ====================
+async function borrarMovimiento(id) {
+  if (!esUsuarioAdmin()) {
+    showToast('Solo el administrador puede borrar registros de movimientos.', 'error');
+    return;
+  }
+
+  if (!id) {
+    showToast('Recargue la página para sincronizar el ID de este movimiento antes de borrarlo.', 'error');
+    return;
+  }
+
+  if (!confirm('¿Seguro que desea eliminar este registro de la bitácora de movimientos?')) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ENDPOINTS.expedientes}?tipo=movimiento&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo eliminar el movimiento.');
+    }
+
+    movimientos = movimientos.filter(m => m.id !== id);
+    renderMovimientos();
+    showToast('Movimiento eliminado correctamente.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function seleccionarUsuarioMovimientos(usuario) {
+  const sel = document.getElementById('filtro-mov-usuario');
+  if (!sel) return;
+  sel.value = (sel.value === usuario) ? 'TODOS' : usuario;
+  renderMovimientos();
+}
+
+function renderMovimientos() {
+  const admin = esUsuarioAdmin();
+  const thAcciones = document.getElementById('th-mov-acciones');
+  if (thAcciones) {
+    thAcciones.classList.toggle('hidden', !admin);
+  }
+
+  // Agrupar actividad por usuario responsable
+  const mapaUsuarios = new Map();
+  movimientos.forEach(m => {
+    const usr = (m.usuario || 'Sistema').trim() || 'Sistema';
+    if (!mapaUsuarios.has(usr)) {
+      mapaUsuarios.set(usr, {
+        usuario: usr,
+        total: 0,
+        ultimaFecha: m.fecha || '-',
+        ultimaAccion: m.accion || ''
+      });
+    }
+    mapaUsuarios.get(usr).total += 1;
+  });
+
+  const listaUsuarios = Array.from(mapaUsuarios.values()).sort((a, b) => b.total - a.total);
+
+  // Sincronizar selector de filtro por usuario
+  const selUsr = document.getElementById('filtro-mov-usuario');
+  const filtroActual = selUsr ? selUsr.value : 'TODOS';
+  if (selUsr) {
+    selUsr.innerHTML = '<option value="TODOS">Todos los usuarios</option>' +
+      listaUsuarios.map(u => `<option value="${escaparHtmlAttr(u.usuario)}">${u.usuario} (${u.total})</option>`).join('');
+    if (filtroActual !== 'TODOS' && mapaUsuarios.has(filtroActual)) {
+      selUsr.value = filtroActual;
+    } else {
+      selUsr.value = 'TODOS';
+    }
+  }
+
+  const usuarioFiltrado = selUsr ? selUsr.value : 'TODOS';
+
+  // Renderizar apartado de responsables
+  const badgeContUsr = document.getElementById('contador-mov-usuarios');
+  if (badgeContUsr) {
+    badgeContUsr.textContent = `${listaUsuarios.length} ${listaUsuarios.length === 1 ? 'usuario registrado' : 'usuarios registrados'}`;
+  }
+
+  const panelResp = document.getElementById('panel-responsables-movimientos');
+  if (panelResp) {
+    if (listaUsuarios.length === 0) {
+      panelResp.innerHTML = `
+        <div class="col-span-full text-center py-4 text-xs text-blue-200 bg-[#0b172a]/70 rounded-lg border border-[#1e3a6e]">
+          Aún no hay actividad registrada por usuarios.
+        </div>
+      `;
+    } else {
+      panelResp.innerHTML = listaUsuarios.map(u => {
+        const activo = usuarioFiltrado === u.usuario;
+        return `
+          <button type="button" onclick="seleccionarUsuarioMovimientos('${escaparHtmlAttr(u.usuario)}')" class="text-left p-3.5 rounded-xl border transition ${activo ? 'bg-yellow-400/15 border-yellow-400 ring-1 ring-yellow-400/60' : 'bg-[#0b172a] border-[#1e3a6e] hover:border-yellow-400/50'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-yellow-300 truncate">@${u.usuario}</span>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-200 whitespace-nowrap">${u.total} mov.</span>
+            </div>
+            <p class="text-[11px] text-white mt-2 line-clamp-1" title="${escaparHtmlAttr(u.ultimaAccion)}">${u.ultimaAccion}</p>
+            <p class="text-[10px] text-blue-200 mt-1">Último: ${u.ultimaFecha}</p>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
+  const movsVisibles = usuarioFiltrado === 'TODOS'
+    ? movimientos
+    : movimientos.filter(m => ((m.usuario || 'Sistema').trim() || 'Sistema') === usuarioFiltrado);
+
+  const contTotal = document.getElementById('contador-mov-total');
+  if (contTotal) {
+    contTotal.textContent = `${movsVisibles.length} ${movsVisibles.length === 1 ? 'registro' : 'registros'}`;
+  }
+
+  const tbody = document.getElementById('tabla-movimientos');
+  if (movsVisibles.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="${admin ? 8 : 7}" class="px-5 py-8 text-center text-xs text-blue-200">
+          No hay movimientos registrados para este criterio.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = movsVisibles.map(m => `
+    <tr class="hover:bg-[#172e54]/50">
+      <td class="px-5 py-3 text-xs text-blue-200 whitespace-nowrap">${m.fecha}</td>
+      <td class="px-5 py-3 whitespace-nowrap">
+        <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/40">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          ${m.usuario || 'Sistema'}
+        </span>
+      </td>
+      <td class="px-5 py-3 font-medium text-white">${m.facilitador}</td>
+      <td class="px-5 py-3 text-blue-100 text-xs">${m.cliente}</td>
+      <td class="px-5 py-3"><span class="text-xs font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${m.segmento}</span></td>
+      <td class="px-5 py-3 text-white">${m.accion}</td>
+      <td class="px-5 py-3 text-right font-bold text-yellow-400 whitespace-nowrap">$${Number(m.monto || 0).toFixed(2)}</td>
+      ${admin ? `
+        <td class="px-5 py-3 text-right whitespace-nowrap">
+          <button type="button" onclick="borrarMovimiento(${m.id || 'null'})" class="text-[11px] font-bold px-2.5 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">
+            Borrar
+          </button>
+        </td>
+      ` : ''}
+    </tr>
+  `).join('');
+}
+
+// ==================== MÓDULO PRINCIPAL: CRÉDITO (CUENTAS Y ABONOS) ====================
+async function cargarYRenderizarCreditos(mostrarAviso = false) {
+  try {
+    const res = await fetch(API_ENDPOINTS.creditos, { cache: 'no-store' });
+    if (manejarRespuestaSeguridad(res)) return;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'No se pudieron cargar las cuentas de crédito.');
+    }
+    const data = await res.json();
+    cuentasCredito = Array.isArray(data.cuentas) ? data.cuentas : [];
+    renderCreditos();
+    if (mostrarAviso) showToast('Cuentas de crédito actualizadas.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderCreditos() {
+  const totalDeuda = cuentasCredito.reduce((acc, c) => acc + (Number(c.deudaTotal) || 0), 0);
+  const totalAbonado = cuentasCredito.reduce((acc, c) => acc + (Number(c.totalAbonado) || 0), 0);
+  const totalPendiente = cuentasCredito.reduce((acc, c) => acc + (Number(c.saldoPendiente) || 0), 0);
+  const provConDeuda = cuentasCredito.filter(c => (Number(c.saldoPendiente) || 0) > 0).length;
+
+  const elTot = document.getElementById('cred-kpi-total');
+  const elAbo = document.getElementById('cred-kpi-abonado');
+  const elPen = document.getElementById('cred-kpi-pendiente');
+  const elPrv = document.getElementById('cred-kpi-proveedores');
+  if (elTot) elTot.textContent = `$${totalDeuda.toFixed(2)}`;
+  if (elAbo) elAbo.textContent = `$${totalAbonado.toFixed(2)}`;
+  if (elPen) elPen.textContent = `$${totalPendiente.toFixed(2)}`;
+  if (elPrv) elPrv.textContent = String(provConDeuda);
+
+  const q = norm(document.getElementById('filtro-cred-busqueda')?.value.trim() || '');
+  const filtroEstado = document.getElementById('filtro-cred-estado')?.value || 'CON_DEUDA';
+
+  const filtradas = cuentasCredito.filter(c => {
+    if (filtroEstado === 'CON_DEUDA' && c.saldoPendiente <= 0) return false;
+    if (filtroEstado === 'SALDADOS' && (c.deudaTotal <= 0 || c.saldoPendiente > 0)) return false;
+
+    if (q) {
+      const textoApartados = (c.apartados || []).map(a => `${a.expedienteCodigo} ${a.facilitador} ${a.cliente} ${a.lugar} ${a.tipo} ${a.detalle}`).join(' ');
+      const blob = norm(`${c.codigo} ${c.nombre} ${c.telefono} ${c.categoria} ${c.notas} ${textoApartados}`);
+      if (!blob.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const cont = document.getElementById('contenedor-cuentas-credito');
+  if (!cont) return;
+
+  if (filtradas.length === 0) {
+    cont.innerHTML = `
+      <div class="card p-8 text-center space-y-2">
+        <p class="text-sm font-semibold text-white">No hay cuentas de crédito para mostrar con este filtro</p>
+        <p class="text-xs text-blue-200">Active el switch "Crédito" en cualquier apartado al crear un registro para acumular cuentas aquí.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const nombresSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+
+  cont.innerHTML = filtradas.map(c => {
+    const tieneSaldo = c.saldoPendiente > 0;
+    const filasApartados = (c.apartados || []).length === 0
+      ? `<tr><td colspan="7" class="px-5 py-4 text-center text-xs text-blue-200">Sin apartados logísticos a crédito registrados aún.</td></tr>`
+      : c.apartados.map(a => {
+          const badgeClass = a.estatus === 'Pagado' ? 'badge-pagado' : (a.estatus === 'En Proceso' ? 'badge-proceso' : 'badge-pendiente');
+          return `
+            <tr class="hover:bg-[#172e54]/50">
+              <td class="px-5 py-3 text-xs whitespace-nowrap">
+                <span class="font-bold text-yellow-300">${a.expedienteCodigo}</span>
+                <p class="text-[11px] text-blue-200">${a.fechaAsignacion}</p>
+              </td>
+              <td class="px-5 py-3 text-xs text-white">
+                <p class="font-semibold">${a.facilitador}</p>
+                <p class="text-[11px] text-blue-200">${a.cliente} • ${a.lugar}</p>
+              </td>
+              <td class="px-5 py-3 text-xs whitespace-nowrap">
+                <span class="font-semibold text-white">${nombresSeg[a.tipo] || a.tipo}</span>
+                <span class="text-[11px] text-blue-200"> (Día ${a.diaNumero})</span>
+              </td>
+              <td class="px-5 py-3 text-right text-xs font-bold text-white whitespace-nowrap">$${a.costo.toFixed(2)}</td>
+              <td class="px-5 py-3 text-right text-xs font-semibold text-emerald-300 whitespace-nowrap">$${a.montoAbonado.toFixed(2)}</td>
+              <td class="px-5 py-3 text-right text-xs font-bold ${a.saldoPendiente > 0 ? 'text-amber-300' : 'text-emerald-300'} whitespace-nowrap">$${a.saldoPendiente.toFixed(2)}</td>
+              <td class="px-5 py-3 whitespace-nowrap">
+                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${badgeClass}">${a.estatus}</span>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+    const historialAbonosHtml = (c.abonos || []).length === 0
+      ? ''
+      : `
+        <div class="px-5 py-3 bg-[#091324]/70 border-t border-[#1e3a6e] space-y-2">
+          <p class="text-[11px] font-bold text-yellow-300 uppercase tracking-wider">Historial de Pagos y Abonos (${c.abonos.length})</p>
+          <div class="flex flex-wrap gap-2">
+            ${c.abonos.map(ab => `
+              <div class="text-xs px-3 py-1.5 rounded-lg bg-[#0d1d36] border border-[#234580] flex items-center gap-2">
+                <span class="font-bold text-emerald-300">$${ab.montoUsd.toFixed(2)}</span>
+                <span class="text-blue-200">${ab.fecha}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-yellow-400/15 text-yellow-300">${ab.tipoPago === 'pago_unico' ? 'Pago Único' : 'Abono'}</span>
+                <span class="text-[11px] text-blue-200">por @${ab.usuario}</span>
+                ${ab.observacion ? `<span class="text-[11px] text-white/80">• ${ab.observacion}</span>` : ''}
+                ${ab.comprobanteUrl ? `<a href="${ab.comprobanteUrl}" target="_blank" class="text-[11px] text-emerald-300 underline font-semibold">Soporte</a>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+    return `
+      <div class="card overflow-hidden border-t-4 ${tieneSaldo ? 'border-t-amber-400' : 'border-t-emerald-400'}">
+        <div class="bg-[#0d1d36] px-5 py-4 border-b border-[#1e3a6e] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold px-2 py-0.5 rounded bg-yellow-400 text-slate-950">${c.codigo}</span>
+              <h3 class="text-base font-bold text-white">${c.nombre}</h3>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">${c.categoria}</span>
+              <span class="text-xs text-blue-200">Tel: ${c.telefono}</span>
+            </div>
+            ${c.notas ? `<p class="text-xs text-blue-200 mt-1">${c.notas}</p>` : ''}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="text-left sm:text-right">
+              <span class="text-[10px] text-blue-200 uppercase block">Deuda Total</span>
+              <span class="text-sm font-bold text-white">$${c.deudaTotal.toFixed(2)}</span>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="text-[10px] text-blue-200 uppercase block">Abonado</span>
+              <span class="text-sm font-bold text-emerald-300">$${c.totalAbonado.toFixed(2)}</span>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="text-[10px] text-blue-200 uppercase block">Saldo Pendiente</span>
+              <span class="text-lg font-bold ${tieneSaldo ? 'text-amber-300' : 'text-emerald-400'}">$${c.saldoPendiente.toFixed(2)}</span>
+            </div>
+            ${tieneSaldo
+              ? `<button type="button" onclick="abrirModalAbonoCredito(${c.db_id})" class="px-4 py-2 rounded-lg text-xs font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 transition shadow">
+                  Registrar Pago / Abono
+                </button>`
+              : `<span class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/40">Cuenta Saldada</span>`
+            }
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-yellow-300 uppercase bg-[#0b172a] border-b border-[#1e3a6e]">
+              <tr>
+                <th class="px-5 py-2.5">Expediente</th>
+                <th class="px-5 py-2.5">Facilitador / Cliente</th>
+                <th class="px-5 py-2.5">Apartado</th>
+                <th class="px-5 py-2.5 text-right">Costo</th>
+                <th class="px-5 py-2.5 text-right">Abonado</th>
+                <th class="px-5 py-2.5 text-right">Saldo</th>
+                <th class="px-5 py-2.5">Estatus</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#1e3a6e] text-white">${filasApartados}</tbody>
+          </table>
+        </div>
+
+        ${historialAbonosHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+function abrirModalAbonoCredito(proveedorId) {
+  const cuenta = cuentasCredito.find(c => Number(c.db_id) === Number(proveedorId));
+  if (!cuenta || cuenta.saldoPendiente <= 0) return;
+
+  abonoModalSaldoMax = Number(cuenta.saldoPendiente) || 0;
+  document.getElementById('form-abono-credito').reset();
+  document.getElementById('abono-proveedor-id').value = cuenta.db_id;
+  document.getElementById('abono-proveedor-nombre').textContent = `${cuenta.nombre} (${cuenta.categoria})`;
+  document.getElementById('abono-saldo-pendiente').textContent = `$${abonoModalSaldoMax.toFixed(2)}`;
+  document.getElementById('abono-fecha').value = new Date().toISOString().split('T')[0];
+
+  const radioUnico = document.querySelector('input[name="abono-tipo-pago"][value="pago_unico"]');
+  if (radioUnico) radioUnico.checked = true;
+  actualizarModoPagoCredito();
+
+  document.getElementById('modal-abono-credito').classList.remove('hidden');
+}
+
+function cerrarModalAbonoCredito() {
+  document.getElementById('modal-abono-credito').classList.add('hidden');
+}
+
+function actualizarModoPagoCredito() {
+  const tipo = document.querySelector('input[name="abono-tipo-pago"]:checked')?.value || 'pago_unico';
+  const inpMonto = document.getElementById('abono-monto');
+  if (!inpMonto) return;
+
+  if (tipo === 'pago_unico') {
+    inpMonto.value = abonoModalSaldoMax.toFixed(2);
+    inpMonto.readOnly = true;
+    inpMonto.max = abonoModalSaldoMax.toFixed(2);
+  } else {
+    inpMonto.readOnly = false;
+    inpMonto.value = '';
+    inpMonto.max = abonoModalSaldoMax.toFixed(2);
+    inpMonto.placeholder = `Máx. ${abonoModalSaldoMax.toFixed(2)}`;
+    inpMonto.focus();
+  }
+}
+
+async function guardarAbonoCredito(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-guardar-abono');
+  const proveedorId = Number(document.getElementById('abono-proveedor-id').value);
+  const tipoPago = document.querySelector('input[name="abono-tipo-pago"]:checked')?.value || 'pago_unico';
+  const montoUsd = parseFloat(document.getElementById('abono-monto').value);
+  const fecha = document.getElementById('abono-fecha').value;
+  const observacion = document.getElementById('abono-observacion').value.trim();
+  const fileInp = document.getElementById('abono-comprobante-file');
+
+  if (!proveedorId || !montoUsd || montoUsd <= 0) {
+    showToast('Ingrese un monto válido para el pago o abono.', 'error');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Aplicando pago...';
+
+  try {
+    let compNombre = '';
+    let compUrl = '';
+    if (fileInp && fileInp.files && fileInp.files[0]) {
+      const uploaded = await subirArchivoComprobante(fileInp.files[0]);
+      compNombre = uploaded.comprobanteNombre;
+      compUrl = uploaded.comprobanteUrl;
+    }
+
+    const res = await fetch(API_ENDPOINTS.creditos, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proveedorId,
+        tipoPago,
+        montoUsd,
+        fecha,
+        observacion,
+        comprobanteNombre: compNombre,
+        comprobanteUrl: compUrl
+      })
+    });
+
+    if (manejarRespuestaSeguridad(res)) return;
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'No se pudo registrar el pago de crédito.');
+    }
+
+    cerrarModalAbonoCredito();
+    await Promise.all([sincronizarDesdeServidor(), cargarYRenderizarCreditos()]);
+    renderDashboard();
+    renderControlFacilitadores();
+    renderMovimientos();
+
+    showToast(`Pago de $${Number(data.montoAplicado).toFixed(2)} aplicado (${data.apartadosSaldados} apartado(s) saldado(s)).`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Aplicar Pago y Descontar';
+  }
+}
+```[cite: 22]
