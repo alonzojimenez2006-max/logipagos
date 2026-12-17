@@ -172,44 +172,20 @@
 
       <form id="form-registro" onsubmit="guardarRegistro(event)" class="space-y-6">
         <div class="card p-6 space-y-4 border-t-4 border-t-yellow-400">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider">1. Datos de la Asignación</h3>
-            <div class="flex items-center gap-2 bg-[#0b172a] border border-[#234580] rounded-lg px-3 py-1.5">
-              <label for="reg-tasa-dolar" class="text-[11px] font-semibold text-yellow-300 whitespace-nowrap">Tasa USD del Día (Bs/$):</label>
-              <input type="number" step="0.01" min="0" id="reg-tasa-dolar" placeholder="0.00" class="w-24 bg-transparent text-right text-xs font-bold text-white focus:outline-none border-b border-yellow-400/50" />
-            </div>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <label class="block text-xs font-semibold text-white mb-1">Fecha de Asignación *</label>
-              <input type="date" id="reg-fecha" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+              <h3 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider">Configuración General de la Operación</h3>
+              <p class="text-xs text-blue-200 mt-0.5">Defina la cantidad de días, la tasa del dólar y el formato de comprobante. Cada día tendrá su propia asignación y apartados.</p>
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-yellow-300 mb-1">Cantidad de Días *</label>
-              <input type="number" id="reg-cantidad-dias" min="1" max="30" value="1" required onchange="renderizarTarjetasSegmentos()" oninput="renderizarTarjetasSegmentos()" class="w-full rounded-lg border border-yellow-400/50 px-3 py-2 text-sm bg-[#0b172a] text-yellow-300 font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400" />
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-white mb-1">Facilitador (Precargado) *</label>
-              <select id="reg-facilitador" required onchange="mostrarTelefonoFacilitador()" class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                <option value="">Seleccione...</option>
-              </select>
-              <p id="reg-facilitador-tel" class="text-[11px] text-yellow-300 font-medium mt-1 hidden"></p>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-white mb-1">Acción de Formación *</label>
-              <select id="reg-accion" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                <option value="">Seleccione...</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-white mb-1">Cliente *</label>
-              <select id="reg-cliente" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                <option value="">Seleccione...</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-white mb-1">Lugar *</label>
-              <input type="text" id="reg-lugar" required placeholder="Ej. Anaco / Macolla 7" class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white placeholder-blue-300/40 focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex items-center gap-2 bg-[#0b172a] border border-yellow-400/50 rounded-lg px-3 py-1.5">
+                <label for="reg-cantidad-dias" class="text-[11px] font-semibold text-yellow-300 whitespace-nowrap">Cantidad de Días *:</label>
+                <input type="number" id="reg-cantidad-dias" min="1" max="30" value="1" required onchange="renderizarBloquesPorDia()" oninput="renderizarBloquesPorDia()" class="w-16 bg-transparent text-center text-sm font-bold text-yellow-300 focus:outline-none border-b border-yellow-400/50" />
+              </div>
+              <div class="flex items-center gap-2 bg-[#0b172a] border border-[#234580] rounded-lg px-3 py-1.5">
+                <label for="reg-tasa-dolar" class="text-[11px] font-semibold text-yellow-300 whitespace-nowrap">Tasa USD del Día (Bs/$):</label>
+                <input type="number" step="0.01" min="0" id="reg-tasa-dolar" placeholder="0.00" class="w-24 bg-transparent text-right text-xs font-bold text-white focus:outline-none border-b border-yellow-400/50" />
+              </div>
             </div>
           </div>
 
@@ -240,7 +216,7 @@
                 <div>
                   <p class="text-xs font-semibold text-white">Estado del Soporte General</p>
                   <p id="reg-comprobante-estado" class="text-[11px] text-amber-300 mt-0.5">
-                    Sin comprobante adjunto — Todos los apartados permanecerán en "Pendiente".
+                    Sin comprobante — Puede usar "Pendiente" o "En Proceso". Para "Pagado" requiere comprobante.
                   </p>
                 </div>
                 <button type="button" id="btn-quitar-comprobante" onclick="quitarArchivoOperacion()" class="hidden text-xs text-blue-200 hover:text-yellow-400 underline shrink-0">
@@ -249,32 +225,10 @@
               </div>
             </div>
           </div>
-
-          <div class="pt-3 border-t border-[#1e3a6e]">
-            <span class="block text-xs font-semibold text-white mb-2">2. Seleccione los apartados que aplican para este facilitador:</span>
-            <div class="flex flex-wrap gap-3">
-              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-traslado" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
-                <span>Traslado</span>
-              </label>
-              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-hospedaje" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
-                <span>Hospedaje</span>
-              </label>
-              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-viaticos" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
-                <span>Viáticos</span>
-              </label>
-              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-alimentacion" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
-                <span>Alimentación</span>
-              </label>
-            </div>
-          </div>
         </div>
 
-        <!-- Contenedor Dinámico de Tarjetas por Día y Apartado -->
-        <div id="contenedor-cards-segmentos" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
+        <!-- Contenedor Dinámico de Bloques Completos por Día -->
+        <div id="contenedor-bloques-dias" class="space-y-8"></div>
 
         <div class="card p-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#091324] border-yellow-400/50">
           <div>
