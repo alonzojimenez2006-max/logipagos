@@ -130,18 +130,26 @@ function manejarRespuestaSeguridad(res) {
 
 // ==================== INICIALIZACIÓN Y SINCRONIZACIÓN ====================
 window.addEventListener('DOMContentLoaded', async () => {
-  const autorizado = await verificarAutenticacion();
-  if (!autorizado) return;
+  try {
+    const autorizado = await verificarAutenticacion();
+    if (!autorizado) return;
 
-  inicializarFechasPorDefecto();
-  inicializarControlesPeriodo();
-  await sincronizarDesdeServidor();
-  sincronizarSelectoresCatalogos();
-  renderCatalogos();
-  renderizarTarjetasSegmentos();
-  renderDashboard();
-  renderControlFacilitadores();
-  renderMovimientos();
+    inicializarFechasPorDefecto();
+    inicializarControlesPeriodo();
+    await sincronizarDesdeServidor();
+    sincronizarSelectoresCatalogos();
+    renderCatalogos();
+    renderizarTarjetasSegmentos();
+    renderDashboard();
+    renderControlFacilitadores();
+    renderMovimientos();
+  } catch (err) {
+    console.error('Error inicializando LogiPagos:', err);
+    document.body.classList.remove('hidden');
+    if (typeof showToast === 'function') {
+      showToast('Error al inicializar la interfaz: ' + (err?.message || 'Revise la consola'), 'error');
+    }
+  }
 });
 
 async function sincronizarDesdeServidor() {
@@ -1649,7 +1657,7 @@ async function guardarRegistro(e) {
 
 // ==================== CONTROL POR FACILITADOR, FILTROS Y SELECCIÓN ====================
 function norm(str) {
-  return (str || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return (str || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 function limpiarFiltrosControl() {
@@ -2173,15 +2181,4 @@ async function cambiarEstatusExpediente(expId, segId, segKey, diaNumero, selectE
 // ==================== EXPORTACIÓN DE REPORTE PDF DE LA SELECCIÓN ====================
 function exportarReportePDF() {
   if (!window.jspdf || !window.jspdf.jsPDF) {
-    showToast('No se pudo cargar el generador PDF. Verifique su conexión.', 'error');
-    return;
-  }
-
-  const seleccionados = obtenerExpedientesSeleccionados();
-  if (seleccionados.length === 0) {
-    showToast('Seleccione al menos un expediente para exportar en PDF.', 'error');
-    return;
-  }
-
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation
+    showToast('No se pudo cargar el generador PDF.
