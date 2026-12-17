@@ -3105,4 +3105,3 @@ async function guardarAbonoCredito(e) {
     btn.textContent = 'Aplicar Pago y Descontar';
   }
 }
-```[cite: 22]
