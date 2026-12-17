@@ -175,10 +175,14 @@
               <input type="number" step="0.01" min="0" id="reg-tasa-dolar" placeholder="0.00" class="w-24 bg-transparent text-right text-xs font-bold text-white focus:outline-none border-b border-yellow-400/50" />
             </div>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
             <div>
               <label class="block text-xs font-semibold text-white mb-1">Fecha de Asignación *</label>
               <input type="date" id="reg-fecha" required class="w-full rounded-lg border-[#234580] border px-3 py-2 text-sm bg-[#0b172a] text-white focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-yellow-300 mb-1">Cantidad de Días *</label>
+              <input type="number" id="reg-cantidad-dias" min="1" max="30" value="1" required onchange="renderizarTarjetasSegmentos()" oninput="renderizarTarjetasSegmentos()" class="w-full rounded-lg border border-yellow-400/50 px-3 py-2 text-sm bg-[#0b172a] text-yellow-300 font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-white mb-1">Facilitador (Precargado) *</label>
@@ -246,204 +250,27 @@
             <span class="block text-xs font-semibold text-white mb-2">2. Seleccione los apartados que aplican para este facilitador:</span>
             <div class="flex flex-wrap gap-3">
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-traslado" checked onchange="toggleSegmentCard('traslado')" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-traslado" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
                 <span>Traslado</span>
               </label>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-hospedaje" checked onchange="toggleSegmentCard('hospedaje')" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-hospedaje" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
                 <span>Hospedaje</span>
               </label>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-viaticos" checked onchange="toggleSegmentCard('viaticos')" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-viaticos" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
                 <span>Viáticos</span>
               </label>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-sm text-white">
-                <input type="checkbox" id="chk-alimentacion" checked onchange="toggleSegmentCard('alimentacion')" class="rounded accent-yellow-400">
+                <input type="checkbox" id="chk-alimentacion" checked onchange="renderizarTarjetasSegmentos()" class="rounded accent-yellow-400">
                 <span>Alimentación</span>
               </label>
             </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <!-- TRASLADO -->
-          <div id="card-traslado" class="card p-5 space-y-4 border-t-4 border-t-yellow-400">
-            <div class="flex items-center justify-between">
-              <h4 class="font-bold text-white">Traslado</h4>
-              <span class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">Área Independiente</span>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Punto de Origen *</label>
-                <input type="text" id="traslado-origen" placeholder="Ej. El Tigre" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Punto de Llegada *</label>
-                <input type="text" id="traslado-destino" placeholder="Ej. Anaco" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-blue-100 mb-1">Nombre del Chofer *</label>
-              <input type="text" id="traslado-chofer" placeholder="Ej. Sr. José Gregorio Pérez" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Salida *</label>
-                <input type="date" id="traslado-fecha-salida" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Llegada *</label>
-                <input type="date" id="traslado-fecha-llegada" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-            </div>
-            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Costo Traslado ($) *</label>
-                <input type="number" step="0.01" min="0" id="traslado-costo" placeholder="0.00" oninput="actualizarTotalFormulario()" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 placeholder-blue-300/40 px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus Traslado</label>
-                <select id="traslado-estatus" onchange="validarCambioEstatusForm('traslado')" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                  <option value="Pendiente">Pendiente</option>
-                  <option value="En Proceso">En Proceso</option>
-                  <option value="Pagado">Pagado</option>
-                </select>
-              </div>
-            </div>
-            <div id="wrap-comp-traslado" class="hidden pt-2 border-t border-[#1e3a6e] space-y-1.5">
-              <label class="block text-xs font-semibold text-yellow-300">Comprobante de Traslado (PDF / Imagen)</label>
-              <input type="file" id="traslado-comprobante-file" accept=".pdf,.png,.jpg,.jpeg" onchange="validarArchivoSegmento('traslado')" class="block w-full text-xs text-blue-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer">
-              <p id="traslado-comprobante-estado" class="text-[11px] text-amber-300">Sin comprobante adjunto — Estatus en "Pendiente".</p>
-            </div>
-          </div>
-
-          <!-- HOSPEDAJE -->
-          <div id="card-hospedaje" class="card p-5 space-y-4 border-t-4 border-t-yellow-400">
-            <div class="flex items-center justify-between">
-              <h4 class="font-bold text-white">Hospedaje</h4>
-              <span class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">Área Independiente</span>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-blue-100 mb-1">Lugar de Hospedaje *</label>
-              <input type="text" id="hospedaje-lugar" placeholder="Ej. Hotel Eurobuilding / Posada Ejecutiva" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Ingreso *</label>
-                <input type="date" id="hospedaje-fecha-ingreso" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Egreso *</label>
-                <input type="date" id="hospedaje-fecha-egreso" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-            </div>
-            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Costo Hospedaje ($) *</label>
-                <input type="number" step="0.01" min="0" id="hospedaje-costo" placeholder="0.00" oninput="actualizarTotalFormulario()" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 placeholder-blue-300/40 px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus Hospedaje</label>
-                <select id="hospedaje-estatus" onchange="validarCambioEstatusForm('hospedaje')" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                  <option value="Pendiente">Pendiente</option>
-                  <option value="En Proceso">En Proceso</option>
-                  <option value="Pagado">Pagado</option>
-                </select>
-              </div>
-            </div>
-            <div id="wrap-comp-hospedaje" class="hidden pt-2 border-t border-[#1e3a6e] space-y-1.5">
-              <label class="block text-xs font-semibold text-yellow-300">Comprobante de Hospedaje (PDF / Imagen)</label>
-              <input type="file" id="hospedaje-comprobante-file" accept=".pdf,.png,.jpg,.jpeg" onchange="validarArchivoSegmento('hospedaje')" class="block w-full text-xs text-blue-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer">
-              <p id="hospedaje-comprobante-estado" class="text-[11px] text-amber-300">Sin comprobante adjunto — Estatus en "Pendiente".</p>
-            </div>
-          </div>
-
-          <!-- VIÁTICOS -->
-          <div id="card-viaticos" class="card p-5 space-y-4 border-t-4 border-t-yellow-400">
-            <div class="flex items-center justify-between">
-              <div>
-                <h4 class="font-bold text-white">Viáticos</h4>
-                <p class="text-xs text-blue-200">Defina los conceptos variables y fechas de cobertura</p>
-              </div>
-              <button type="button" onclick="agregarFilaViatico()" class="text-xs font-bold bg-yellow-400/15 text-yellow-300 hover:bg-yellow-400/25 px-2.5 py-1.5 rounded-lg border border-yellow-400/40 transition">
-                + Agregar Concepto
-              </button>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha Inicio de Cobertura *</label>
-                <input type="date" id="viaticos-fecha-inicio" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha Final de Cobertura *</label>
-                <input type="date" id="viaticos-fecha-fin" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-            </div>
-            <div id="viaticos-lista" class="space-y-2"></div>
-            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-              <div class="flex justify-between items-center bg-[#0b172a] border border-[#1e3a6e] px-3 py-2 rounded-lg text-xs font-semibold text-white">
-                <span>Subtotal Viáticos:</span>
-                <span id="viaticos-subtotal" class="text-sm text-yellow-400 font-bold">$0.00</span>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus Viáticos</label>
-                <select id="viaticos-estatus" onchange="validarCambioEstatusForm('viaticos')" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                  <option value="Pendiente">Pendiente</option>
-                  <option value="En Proceso">En Proceso</option>
-                  <option value="Pagado">Pagado</option>
-                </select>
-              </div>
-            </div>
-            <div id="wrap-comp-viaticos" class="hidden pt-2 border-t border-[#1e3a6e] space-y-1.5">
-              <label class="block text-xs font-semibold text-yellow-300">Comprobante de Viaticos (PDF / Imagen)</label>
-              <input type="file" id="viaticos-comprobante-file" accept=".pdf,.png,.jpg,.jpeg" onchange="validarArchivoSegmento('viaticos')" class="block w-full text-xs text-blue-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer">
-              <p id="viaticos-comprobante-estado" class="text-[11px] text-amber-300">Sin comprobante adjunto — Estatus en "Pendiente".</p>
-            </div>
-          </div>
-
-          <!-- ALIMENTACIÓN (CELDAS DINÁMICAS POR DÍA) -->
-          <div id="card-alimentacion" class="card p-5 space-y-4 border-t-4 border-t-yellow-400">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <h4 class="font-bold text-white">Alimentación</h4>
-                <p class="text-xs text-blue-200">Agregue una fila por cada día y cargue solo las comidas requeridas</p>
-              </div>
-              <button type="button" onclick="agregarFilaAlimentacion()" class="text-xs font-bold bg-yellow-400/15 text-yellow-300 hover:bg-yellow-400/25 px-2.5 py-1.5 rounded-lg border border-yellow-400/40 transition shrink-0">
-                + Agregar Día
-              </button>
-            </div>
-
-            <div class="hidden sm:grid sm:grid-cols-12 gap-2 px-1 text-[11px] font-semibold text-blue-200 uppercase">
-              <div class="col-span-4">Fecha / Día</div>
-              <div class="col-span-2 text-right">Desayuno</div>
-              <div class="col-span-2 text-right">Almuerzo</div>
-              <div class="col-span-2 text-right">Cena</div>
-              <div class="col-span-2 text-right">Total Día</div>
-            </div>
-
-            <div id="alimentacion-dias-lista" class="space-y-2"></div>
-
-            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-              <div class="flex justify-between items-center bg-[#0b172a] border border-[#1e3a6e] px-3 py-2 rounded-lg text-xs font-semibold text-white">
-                <span>Subtotal Alimentación:</span>
-                <span id="alim-subtotal" class="text-sm text-yellow-400 font-bold">$0.00</span>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus Alimentación</label>
-                <select id="alimentacion-estatus" onchange="validarCambioEstatusForm('alimentacion')" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
-                  <option value="Pendiente">Pendiente</option>
-                  <option value="En Proceso">En Proceso</option>
-                  <option value="Pagado">Pagado</option>
-                </select>
-              </div>
-            </div>
-            <div id="wrap-comp-alimentacion" class="hidden pt-2 border-t border-[#1e3a6e] space-y-1.5">
-              <label class="block text-xs font-semibold text-yellow-300">Comprobante de Alimentacion (PDF / Imagen)</label>
-              <input type="file" id="alimentacion-comprobante-file" accept=".pdf,.png,.jpg,.jpeg" onchange="validarArchivoSegmento('alimentacion')" class="block w-full text-xs text-blue-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer">
-              <p id="alimentacion-comprobante-estado" class="text-[11px] text-amber-300">Sin comprobante adjunto — Estatus en "Pendiente".</p>
-            </div>
-          </div>
-        </div>
+        <!-- Contenedor Dinámico de Tarjetas por Día y Apartado -->
+        <div id="contenedor-cards-segmentos" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
 
         <div class="card p-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#091324] border-yellow-400/50">
           <div>
@@ -790,6 +617,35 @@
     </section>
 
   </main>
+
+  <!-- Modal Flotante: Selección de Proveedor de Crédito -->
+  <div id="modal-credito" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg p-6 border-t-4 border-t-emerald-400 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-white">Seleccionar Proveedor de Crédito</h3>
+          <p id="modal-credito-subtitulo" class="text-xs text-blue-200 mt-0.5">Elija la persona o empresa que otorga el crédito para este apartado.</p>
+        </div>
+        <button type="button" onclick="cerrarModalCredito(true)" class="text-blue-200 hover:text-yellow-400 text-lg font-bold leading-none px-1.5">✕</button>
+      </div>
+
+      <div class="relative">
+        <input type="text" id="modal-credito-buscar" oninput="filtrarModalCredito()" placeholder="Buscar por nombre, teléfono o servicio..." class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+        <svg class="w-4 h-4 text-emerald-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
+      </div>
+
+      <div id="modal-credito-lista" class="space-y-2 max-h-72 overflow-y-auto pr-1"></div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-[#1e3a6e]">
+        <button type="button" onclick="cerrarModalCredito(true); switchTab('catalogos');" class="text-xs font-semibold text-yellow-300 hover:text-yellow-200 underline">
+          + Registrar nuevo proveedor en Catálogos
+        </button>
+        <button type="button" onclick="cerrarModalCredito(true)" class="px-4 py-1.5 rounded-lg text-xs font-bold border border-[#234580] text-blue-100 hover:bg-[#172e54] transition">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>
