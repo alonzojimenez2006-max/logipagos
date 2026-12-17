@@ -14,6 +14,23 @@ let usuarioActual = null;
 let tasasHistorial = [];
 let tasaVigente = null;
 let expedienteEditandoId = null;
+let modalCreditoTarget = null; // { seg, dia }
+let creditoSeleccionadoPorTarjeta = {}; // { "traslado_1": { db_id, id, nombre, categoria } }
+
+function obtenerSegmentosActivos(exp) {
+  if (Array.isArray(exp.segmentosLista) && exp.segmentosLista.length > 0) {
+    return exp.segmentosLista.filter(s => s && s.activo !== false);
+  }
+  const res = [];
+  const s = exp.segmentos || {};
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(tipo => {
+    if (s[tipo] && s[tipo].activo) {
+      res.push({ ...s[tipo], tipo, diaNumero: s[tipo].diaNumero || 1 });
+    }
+  });
+  return res;
+}
+
 
 function formatearBs(montoBs) {
   const val = Number(montoBs) || 0;
@@ -117,8 +134,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   await sincronizarDesdeServidor();
   sincronizarSelectoresCatalogos();
   renderCatalogos();
-  agregarFilaViatico('Peajes / Movilidad local', '');
-  agregarFilaAlimentacion();
+  renderizarTarjetasSegmentos();
   renderDashboard();
   renderControlFacilitadores();
   renderMovimientos();
@@ -229,13 +245,7 @@ async function registrarTasaDiaria(e) {
 
 function inicializarFechasPorDefecto() {
   const hoy = new Date().toISOString().split('T')[0];
-  [
-    'reg-fecha',
-    'tasa-fecha',
-    'traslado-fecha-salida', 'traslado-fecha-llegada',
-    'hospedaje-fecha-ingreso', 'hospedaje-fecha-egreso',
-    'viaticos-fecha-inicio', 'viaticos-fecha-fin'
-  ].forEach(id => {
+  ['reg-fecha', 'tasa-fecha'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = hoy;
   });
@@ -392,10 +402,9 @@ function mostrarTelefonoFacilitador() {
   if (tel || origen) {
     telEl.textContent = `Tel: ${tel} • Origen: ${origen}`;
     telEl.classList.remove('hidden');
-    const inputOrigen = document.getElementById('traslado-origen');
-    if (inputOrigen && !inputOrigen.value.trim() && origen) {
-      inputOrigen.value = origen;
-    }
+    document.querySelectorAll('.seg-traslado-origen').forEach(inp => {
+      if (!inp.value.trim() && origen) inp.value = origen;
+    });
   } else {
     telEl.classList.add('hidden');
   }
@@ -697,7 +706,7 @@ async function subirArchivoComprobante(file) {
   };
 }
 
-// ==================== REGISTRO Y COMPROBANTE ÚNICO ====================
+// ==================== REGISTRO MULTI-DÍA, COMPROBANTES Y SWITCH DE CRÉDITO ====================
 function obtenerTipoComprobanteForm() {
   const checked = document.querySelector('input[name="reg-tipo-comprobante"]:checked');
   return checked ? checked.value : 'general';
@@ -708,33 +717,12 @@ function cambiarTipoComprobanteForm() {
   const wrapGen = document.getElementById('wrap-comprobante-general');
   if (wrapGen) wrapGen.classList.toggle('hidden', modo === 'apartado');
 
-  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-    const wrapSeg = document.getElementById(`wrap-comp-${seg}`);
-    if (wrapSeg) wrapSeg.classList.toggle('hidden', modo !== 'apartado');
-    validarCambioEstatusForm(seg);
+  document.querySelectorAll('.wrap-comp-seg').forEach(el => {
+    el.classList.toggle('hidden', modo !== 'apartado');
   });
-}
-
-function validarArchivoSegmento(seg) {
-  const fileInput = document.getElementById(`${seg}-comprobante-file`);
-  const estadoEl = document.getElementById(`${seg}-comprobante-estado`);
-  if (!fileInput || !estadoEl) return;
-
-  if (fileInput.files && fileInput.files.length > 0) {
-    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus desbloqueado.`;
-    estadoEl.className = 'text-[11px] text-emerald-300 font-medium';
-  } else {
-    estadoEl.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
-    estadoEl.className = 'text-[11px] text-amber-300';
-    const sel = document.getElementById(`${seg}-estatus`);
-    if (sel) sel.value = 'Pendiente';
-  }
-}
-
-function toggleSegmentCard(seg) {
-  const checked = document.getElementById(`chk-${seg}`).checked;
-  document.getElementById(`card-${seg}`).style.display = checked ? 'block' : 'none';
-  actualizarTotalFormulario();
+  document.querySelectorAll('.seg-estatus').forEach(sel => {
+    validarCambioEstatusCard(sel);
+  });
 }
 
 function validarArchivoOperacion() {
@@ -746,7 +734,7 @@ function validarArchivoOperacion() {
     estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus desbloqueados en todos los apartados.`;
     estadoEl.className = 'text-[11px] text-emerald-300 font-medium mt-0.5';
     btnQuitar.classList.remove('hidden');
-    showToast(`Comprobante único "${fileInput.files[0].name}" adjuntado. Ya puede asignar estatus.`);
+    showToast(`Comprobante general "${fileInput.files[0].name}" adjuntado. Ya puede asignar estatus.`);
   } else {
     quitarArchivoOperacion();
   }
@@ -756,64 +744,510 @@ function quitarArchivoOperacion() {
   const fileInput = document.getElementById('reg-comprobante-file');
   const estadoEl = document.getElementById('reg-comprobante-estado');
   const btnQuitar = document.getElementById('btn-quitar-comprobante');
-  fileInput.value = '';
-  estadoEl.textContent = 'Sin comprobante adjunto — Todos los apartados permanecerán en "Pendiente".';
-  estadoEl.className = 'text-[11px] text-amber-300 mt-0.5';
-  btnQuitar.classList.add('hidden');
+  if (fileInput) fileInput.value = '';
+  if (estadoEl) {
+    estadoEl.textContent = 'Sin comprobante adjunto — Todos los apartados permanecerán en "Pendiente".';
+    estadoEl.className = 'text-[11px] text-amber-300 mt-0.5';
+  }
+  if (btnQuitar) btnQuitar.classList.add('hidden');
 
-  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-    const sel = document.getElementById(`${seg}-estatus`);
-    if (sel) sel.value = 'Pendiente';
+  document.querySelectorAll('.seg-estatus').forEach(sel => {
+    sel.value = 'Pendiente';
   });
 }
 
-function validarCambioEstatusForm(seg) {
-  const modo = obtenerTipoComprobanteForm();
-  const select = document.getElementById(`${seg}-estatus`);
-  if (!select || select.value === 'Pendiente') return;
+function validarArchivoCard(seg, dia) {
+  const key = `${seg}_${dia}`;
+  const fileInput = document.getElementById(`comp-file-${key}`);
+  const estadoEl = document.getElementById(`comp-estado-${key}`);
+  const sel = document.getElementById(`estatus-${key}`);
+  if (!fileInput || !estadoEl) return;
 
+  if (fileInput.files && fileInput.files.length > 0) {
+    estadoEl.textContent = `Soporte adjunto: "${fileInput.files[0].name}" — Estatus desbloqueado.`;
+    estadoEl.className = 'text-[11px] text-emerald-300 font-medium';
+  } else {
+    estadoEl.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
+    estadoEl.className = 'text-[11px] text-amber-300';
+    if (sel) sel.value = 'Pendiente';
+  }
+}
+
+function validarCambioEstatusCard(selectEl) {
+  if (!selectEl || selectEl.value === 'Pendiente') return;
+  const modo = obtenerTipoComprobanteForm();
+  const seg = selectEl.getAttribute('data-seg');
+  const dia = parseInt(selectEl.getAttribute('data-dia'), 10) || 1;
+  const key = `${seg}_${dia}`;
   const expEdit = expedienteEditandoId ? expedientes.find(e => e.id === expedienteEditandoId) : null;
 
   if (modo === 'apartado') {
-    const segInput = document.getElementById(`${seg}-comprobante-file`);
+    const segInput = document.getElementById(`comp-file-${key}`);
     const tieneNuevoSeg = Boolean(segInput && segInput.files && segInput.files.length > 0);
-    const tienePrevioSeg = Boolean(expEdit && expEdit.segmentos?.[seg]?.comprobanteUrl);
+    const segPrev = expEdit ? obtenerSegmentosActivos(expEdit).find(x => x.tipo === seg && (x.diaNumero || 1) === dia) : null;
+    const tienePrevioSeg = Boolean(segPrev && segPrev.comprobanteUrl);
     if (!tieneNuevoSeg && !tienePrevioSeg) {
-      select.value = 'Pendiente';
-      showToast(`Bloqueado: Adjunte primero el comprobante del apartado ${seg}.`, 'error');
+      selectEl.value = 'Pendiente';
+      showToast(`Bloqueado: Adjunte primero el comprobante de ${seg} (Día ${dia}).`, 'error');
     }
   } else {
     const fileInput = document.getElementById('reg-comprobante-file');
     const tieneNuevo = Boolean(fileInput && fileInput.files && fileInput.files.length > 0);
     const tienePrevio = Boolean(expEdit && expEdit.comprobanteUrl);
     if (!tieneNuevo && !tienePrevio) {
-      select.value = 'Pendiente';
+      selectEl.value = 'Pendiente';
       showToast('Bloqueado: Adjunte primero el Comprobante General de la operación.', 'error');
     }
   }
 }
 
-function agregarFilaViatico(concepto = '', costo = '') {
-  const lista = document.getElementById('viaticos-lista');
+function sumarDiasISO(fechaStr, diasASumar) {
+  const base = fechaStr || new Date().toISOString().split('T')[0];
+  const d = new Date(`${base}T00:00:00Z`);
+  if (isNaN(d.getTime())) return new Date().toISOString().split('T')[0];
+  d.setUTCDate(d.getUTCDate() + diasASumar);
+  return d.toISOString().split('T')[0];
+}
+
+function sumarUnDiaISO(fechaStr) {
+  return sumarDiasISO(fechaStr, 1);
+}
+
+// ==================== SWITCH DE CRÉDITO Y MODAL FLOTANTE ====================
+function renderBloqueSwitchCredito(seg, dia) {
+  const key = `${seg}_${dia}`;
+  const prov = creditoSeleccionadoPorTarjeta[key] || null;
+  const checked = Boolean(prov);
+
+  return `
+    <div class="pt-3 border-t border-[#1e3a6e] flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#0b172a]/70 -mx-5 -mb-5 px-5 py-3 rounded-b-xl">
+      <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+        <div class="relative">
+          <input type="checkbox" id="switch-credito-${key}" ${checked ? 'checked' : ''} onchange="onToggleSwitchCredito('${seg}', ${dia}, this.checked)" class="sr-only peer" />
+          <div class="w-9 h-5 bg-[#1e3a6e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+        </div>
+        <span class="text-xs font-bold ${checked ? 'text-emerald-300' : 'text-blue-200'}">Crédito</span>
+      </label>
+
+      <div id="info-credito-${key}" class="flex items-center gap-2 ${checked ? '' : 'hidden'}">
+        <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/40 truncate max-w-[200px]" id="label-credito-${key}">
+          ${prov ? `A crédito: ${prov.nombre}` : ''}
+        </span>
+        <button type="button" onclick="abrirModalCredito('${seg}', ${dia})" class="text-[11px] font-semibold text-yellow-300 hover:text-yellow-200 underline shrink-0">
+          Cambiar
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function onToggleSwitchCredito(seg, dia, encendido) {
+  const key = `${seg}_${dia}`;
+  if (encendido) {
+    abrirModalCredito(seg, dia);
+  } else {
+    delete creditoSeleccionadoPorTarjeta[key];
+    actualizarBadgeCreditoTarjeta(seg, dia);
+  }
+}
+
+function actualizarBadgeCreditoTarjeta(seg, dia) {
+  const key = `${seg}_${dia}`;
+  const prov = creditoSeleccionadoPorTarjeta[key] || null;
+  const sw = document.getElementById(`switch-credito-${key}`);
+  const info = document.getElementById(`info-credito-${key}`);
+  const lbl = document.getElementById(`label-credito-${key}`);
+  if (sw) sw.checked = Boolean(prov);
+  if (info) info.classList.toggle('hidden', !prov);
+  if (lbl) lbl.textContent = prov ? `A crédito: ${prov.nombre}` : '';
+}
+
+function abrirModalCredito(seg, dia) {
+  modalCreditoTarget = { seg, dia };
+  const modal = document.getElementById('modal-credito');
+  const sub = document.getElementById('modal-credito-subtitulo');
+  const busc = document.getElementById('modal-credito-buscar');
+  const nombresSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
+  if (sub) sub.textContent = `Seleccione el proveedor de crédito para ${nombresSeg[seg] || seg} (Día ${dia}).`;
+  if (busc) busc.value = '';
+  filtrarModalCredito();
+  if (modal) modal.classList.remove('hidden');
+  if (busc) setTimeout(() => busc.focus(), 50);
+}
+
+function filtrarModalCredito() {
+  const cont = document.getElementById('modal-credito-lista');
+  const q = norm(document.getElementById('modal-credito-buscar')?.value.trim() || '');
+  if (!cont) return;
+
+  const filtrados = creditosCatalogo.filter(c => {
+    if (!q) return true;
+    return norm(`${c.nombre} ${c.telefono} ${c.categoria} ${c.notas}`).includes(q);
+  });
+
+  if (filtrados.length === 0) {
+    cont.innerHTML = `
+      <div class="p-5 text-center rounded-lg bg-[#0b172a] border border-[#1e3a6e] space-y-1">
+        <p class="text-xs font-semibold text-white">No hay proveedores de crédito disponibles</p>
+        <p class="text-[11px] text-blue-200">Registre primero las personas o empresas en Catálogos → Crédito (Proveedores).</p>
+      </div>
+    `;
+    return;
+  }
+
+  cont.innerHTML = filtrados.map(cr => `
+    <button type="button" onclick="seleccionarProveedorCredito(${cr.db_id || 0})" class="w-full text-left p-3 rounded-lg bg-[#0b172a] hover:bg-[#172e54] border border-[#1e3a6e] hover:border-emerald-400/60 transition flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-sm font-bold text-white truncate">${cr.nombre}</span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">${cr.categoria || 'General'}</span>
+        </div>
+        <p class="text-xs text-blue-200 mt-0.5">Tel: ${cr.telefono}${cr.notas ? ` • ${cr.notas}` : ''}</p>
+      </div>
+      <span class="text-xs font-bold text-emerald-300 shrink-0">Elegir →</span>
+    </button>
+  `).join('');
+}
+
+function seleccionarProveedorCredito(dbId) {
+  if (!modalCreditoTarget) return;
+  const prov = creditosCatalogo.find(c => Number(c.db_id) === Number(dbId));
+  if (!prov) {
+    showToast('No se encontró el proveedor seleccionado.', 'error');
+    return;
+  }
+  const { seg, dia } = modalCreditoTarget;
+  const key = `${seg}_${dia}`;
+  creditoSeleccionadoPorTarjeta[key] = {
+    db_id: prov.db_id,
+    id: prov.id,
+    nombre: prov.nombre,
+    categoria: prov.categoria || 'General'
+  };
+  actualizarBadgeCreditoTarjeta(seg, dia);
+  cerrarModalCredito(false);
+  showToast(`Crédito asignado a "${prov.nombre}" para ${seg} (Día ${dia}).`);
+}
+
+function cerrarModalCredito(cancelado = false) {
+  const modal = document.getElementById('modal-credito');
+  if (modal) modal.classList.add('hidden');
+  if (cancelado && modalCreditoTarget) {
+    const { seg, dia } = modalCreditoTarget;
+    const key = `${seg}_${dia}`;
+    if (!creditoSeleccionadoPorTarjeta[key]) {
+      const sw = document.getElementById(`switch-credito-${key}`);
+      if (sw) sw.checked = false;
+    }
+  }
+  modalCreditoTarget = null;
+}
+
+// ==================== RENDERIZADOR DINÁMICO DE TARJETAS MULTI-DÍA ====================
+function capturarEstadoTarjetasActuales() {
+  const estado = {};
+  document.querySelectorAll('.seg-card-dinamica').forEach(card => {
+    const seg = card.getAttribute('data-seg');
+    const dia = parseInt(card.getAttribute('data-dia'), 10) || 1;
+    const key = `${seg}_${dia}`;
+    const estatus = card.querySelector('.seg-estatus')?.value || 'Pendiente';
+
+    if (seg === 'traslado') {
+      estado[key] = {
+        origen: card.querySelector('.seg-traslado-origen')?.value || '',
+        destino: card.querySelector('.seg-traslado-destino')?.value || '',
+        chofer: card.querySelector('.seg-traslado-chofer')?.value || '',
+        fechaInicio: card.querySelector('.seg-traslado-f-ini')?.value || '',
+        fechaFin: card.querySelector('.seg-traslado-f-fin')?.value || '',
+        costo: card.querySelector('.seg-costo-input')?.value || '',
+        estatus
+      };
+    } else if (seg === 'hospedaje') {
+      estado[key] = {
+        lugar: card.querySelector('.seg-hospedaje-lugar')?.value || '',
+        fechaInicio: card.querySelector('.seg-hospedaje-f-ini')?.value || '',
+        fechaFin: card.querySelector('.seg-hospedaje-f-fin')?.value || '',
+        costo: card.querySelector('.seg-costo-input')?.value || '',
+        estatus
+      };
+    } else if (seg === 'viaticos') {
+      const items = [];
+      card.querySelectorAll('.viatico-row').forEach(row => {
+        items.push({
+          concepto: row.querySelector('.v-concepto')?.value || '',
+          costo: row.querySelector('.v-costo')?.value || ''
+        });
+      });
+      estado[key] = {
+        fechaInicio: card.querySelector('.seg-viaticos-f-ini')?.value || '',
+        fechaFin: card.querySelector('.seg-viaticos-f-fin')?.value || '',
+        items,
+        estatus
+      };
+    } else if (seg === 'alimentacion') {
+      const dias = [];
+      card.querySelectorAll('.alim-day-row').forEach(row => {
+        dias.push({
+          fecha: row.querySelector('.alim-fecha')?.value || '',
+          desayuno: row.querySelector('.alim-des')?.value || '',
+          almuerzo: row.querySelector('.alim-alm')?.value || '',
+          cena: row.querySelector('.alim-cen')?.value || ''
+        });
+      });
+      estado[key] = { dias, estatus };
+    }
+  });
+  return estado;
+}
+
+function renderizarTarjetasSegmentos(datosInicialesMap = null) {
+  const cont = document.getElementById('contenedor-cards-segmentos');
+  if (!cont) return;
+
+  const estadoPrevio = datosInicialesMap || capturarEstadoTarjetasActuales();
+  const cantDias = Math.max(1, Math.min(30, parseInt(document.getElementById('reg-cantidad-dias')?.value, 10) || 1));
+  const fechaBase = document.getElementById('reg-fecha')?.value || new Date().toISOString().split('T')[0];
+  const modoComp = obtenerTipoComprobanteForm();
+  const selFac = document.getElementById('reg-facilitador');
+  const origenFac = selFac && selFac.options[selFac.selectedIndex] ? (selFac.options[selFac.selectedIndex].getAttribute('data-origen') || '') : '';
+
+  const activos = ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].filter(seg => {
+    const chk = document.getElementById(`chk-${seg}`);
+    return chk && chk.checked;
+  });
+
+  if (activos.length === 0) {
+    cont.innerHTML = `<div class="lg:col-span-2 card p-6 text-center text-xs text-blue-200">Seleccione al menos un apartado arriba para cargar sus costos.</div>`;
+    actualizarTotalFormulario();
+    return;
+  }
+
+  let htmlCards = '';
+
+  activos.forEach(seg => {
+    for (let dia = 1; dia <= cantDias; dia++) {
+      const key = `${seg}_${dia}`;
+      const d = estadoPrevio[key] || {};
+      const fechaDia = sumarDiasISO(fechaBase, dia - 1);
+      const etiquetaDia = cantDias > 1 ? ` — Día ${dia}` : '';
+      const badgeDia = cantDias > 1
+        ? `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-yellow-400 text-slate-950">Día ${dia} de ${cantDias}</span>`
+        : `<span class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">Área Independiente</span>`;
+
+      const bloqueCompSeg = `
+        <div class="wrap-comp-seg ${modoComp === 'apartado' ? '' : 'hidden'} pt-2 border-t border-[#1e3a6e] space-y-1.5">
+          <label class="block text-xs font-semibold text-yellow-300">Comprobante de ${seg.charAt(0).toUpperCase() + seg.slice(1)}${etiquetaDia} (PDF / Imagen)</label>
+          <input type="file" id="comp-file-${key}" accept=".pdf,.png,.jpg,.jpeg" onchange="validarArchivoCard('${seg}', ${dia})" class="block w-full text-xs text-blue-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer">
+          <p id="comp-estado-${key}" class="text-[11px] ${d.comprobanteNombre ? 'text-emerald-300 font-medium' : 'text-amber-300'}">${d.comprobanteNombre ? `Soporte actual: "${d.comprobanteNombre}" (suba otro para reemplazar).` : 'Sin comprobante adjunto — Estatus en "Pendiente".'}</p>
+        </div>`;
+
+      const selectEstatus = `
+        <select id="estatus-${key}" data-seg="${seg}" data-dia="${dia}" onchange="validarCambioEstatusCard(this)" class="seg-estatus w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+          <option value="Pendiente" ${(d.estatus || 'Pendiente') === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+          <option value="En Proceso" ${d.estatus === 'En Proceso' ? 'selected' : ''}>En Proceso</option>
+          <option value="Pagado" ${d.estatus === 'Pagado' ? 'selected' : ''}>Pagado</option>
+        </select>`;
+
+      if (seg === 'traslado') {
+        htmlCards += `
+          <div class="card p-5 space-y-4 border-t-4 border-t-yellow-400 seg-card-dinamica" data-seg="traslado" data-dia="${dia}">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="font-bold text-white">Traslado${etiquetaDia}</h4>
+              ${badgeDia}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Punto de Origen *</label>
+                <input type="text" value="${escaparHtmlAttr(d.origen !== undefined ? d.origen : origenFac)}" placeholder="Ej. El Tigre" class="seg-traslado-origen w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Punto de Llegada *</label>
+                <input type="text" value="${escaparHtmlAttr(d.destino || '')}" placeholder="Ej. Anaco" class="seg-traslado-destino w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-blue-100 mb-1">Nombre del Chofer *</label>
+              <input type="text" value="${escaparHtmlAttr(d.chofer || '')}" placeholder="Ej. Sr. José Gregorio Pérez" class="seg-traslado-chofer w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Salida *</label>
+                <input type="date" value="${d.fechaInicio || fechaDia}" class="seg-traslado-f-ini w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Llegada *</label>
+                <input type="date" value="${d.fechaFin || fechaDia}" class="seg-traslado-f-fin w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+            </div>
+            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Costo Traslado ($) *</label>
+                <input type="number" step="0.01" min="0" value="${d.costo !== undefined ? d.costo : ''}" placeholder="0.00" oninput="actualizarTotalFormulario()" class="seg-costo-input w-full rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 placeholder-blue-300/40 px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus</label>
+                ${selectEstatus}
+              </div>
+            </div>
+            ${bloqueCompSeg}
+            ${renderBloqueSwitchCredito('traslado', dia)}
+          </div>`;
+      } else if (seg === 'hospedaje') {
+        htmlCards += `
+          <div class="card p-5 space-y-4 border-t-4 border-t-yellow-400 seg-card-dinamica" data-seg="hospedaje" data-dia="${dia}">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="font-bold text-white">Hospedaje${etiquetaDia}</h4>
+              ${badgeDia}
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-blue-100 mb-1">Lugar de Hospedaje *</label>
+              <input type="text" value="${escaparHtmlAttr(d.lugar || '')}" placeholder="Ej. Hotel Eurobuilding / Posada Ejecutiva" class="seg-hospedaje-lugar w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Ingreso *</label>
+                <input type="date" value="${d.fechaInicio || fechaDia}" class="seg-hospedaje-f-ini w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha de Egreso *</label>
+                <input type="date" value="${d.fechaFin || fechaDia}" class="seg-hospedaje-f-fin w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+            </div>
+            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Costo Hospedaje ($) *</label>
+                <input type="number" step="0.01" min="0" value="${d.costo !== undefined ? d.costo : ''}" placeholder="0.00" oninput="actualizarTotalFormulario()" class="seg-costo-input w-full rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 placeholder-blue-300/40 px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus</label>
+                ${selectEstatus}
+              </div>
+            </div>
+            ${bloqueCompSeg}
+            ${renderBloqueSwitchCredito('hospedaje', dia)}
+          </div>`;
+      } else if (seg === 'viaticos') {
+        const itemsInit = (Array.isArray(d.items) && d.items.length > 0) ? d.items : [{ concepto: 'Peajes / Movilidad local', costo: '' }];
+        const rowsHtml = itemsInit.map(it => `
+          <div class="flex items-center gap-2 viatico-row">
+            <input type="text" placeholder="Concepto (ej. Peaje, Taxi, Material)" value="${escaparHtmlAttr(it.concepto || '')}" class="v-concepto flex-1 rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400">
+            <input type="number" step="0.01" min="0" placeholder="0.00" value="${it.costo !== undefined ? it.costo : ''}" oninput="actualizarTotalFormulario()" class="v-costo w-24 rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 placeholder-blue-300/40 px-2.5 py-1.5 text-xs text-right font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400">
+            <button type="button" onclick="this.parentElement.remove(); actualizarTotalFormulario();" class="text-blue-200 hover:text-yellow-400 px-1.5 py-1 text-xs font-bold" title="Eliminar fila">✕</button>
+          </div>`).join('');
+
+        htmlCards += `
+          <div class="card p-5 space-y-4 border-t-4 border-t-yellow-400 seg-card-dinamica" data-seg="viaticos" data-dia="${dia}">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h4 class="font-bold text-white">Viáticos${etiquetaDia}</h4>
+                <p class="text-xs text-blue-200">Conceptos variables y fechas de cobertura</p>
+              </div>
+              <button type="button" onclick="agregarFilaViaticoEn('viaticos-lista-${dia}')" class="text-xs font-bold bg-yellow-400/15 text-yellow-300 hover:bg-yellow-400/25 px-2.5 py-1.5 rounded-lg border border-yellow-400/40 transition shrink-0">
+                + Concepto
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha Inicio *</label>
+                <input type="date" value="${d.fechaInicio || fechaDia}" class="seg-viaticos-f-ini w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Fecha Final *</label>
+                <input type="date" value="${d.fechaFin || fechaDia}" class="seg-viaticos-f-fin w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400">
+              </div>
+            </div>
+            <div id="viaticos-lista-${dia}" class="space-y-2">${rowsHtml}</div>
+            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div class="flex justify-between items-center bg-[#0b172a] border border-[#1e3a6e] px-3 py-2 rounded-lg text-xs font-semibold text-white">
+                <span>Subtotal:</span>
+                <span class="seg-viaticos-subtotal text-sm text-yellow-400 font-bold">$0.00</span>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus</label>
+                ${selectEstatus}
+              </div>
+            </div>
+            ${bloqueCompSeg}
+            ${renderBloqueSwitchCredito('viaticos', dia)}
+          </div>`;
+      } else if (seg === 'alimentacion') {
+        const diasInit = (Array.isArray(d.dias) && d.dias.length > 0) ? d.dias : [{ fecha: fechaDia, desayuno: '', almuerzo: '', cena: '' }];
+        const rowsAlimHtml = diasInit.map(rowD => `
+          <div class="grid grid-cols-12 gap-1.5 items-center bg-[#0b172a]/70 p-2 rounded-lg border border-[#1e3a6e] alim-day-row">
+            <div class="col-span-12 sm:col-span-4">
+              <input type="date" value="${rowD.fecha || fechaDia}" class="alim-fecha w-full rounded border border-[#234580] bg-[#0b172a] text-white px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-yellow-400">
+            </div>
+            <div class="col-span-3 sm:col-span-2">
+              <input type="number" step="0.01" min="0" placeholder="Des." title="Desayuno ($)" value="${rowD.desayuno || ''}" oninput="actualizarTotalFormulario()" class="alim-des w-full rounded border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-1.5 py-1 text-xs text-right focus:outline-none focus:ring-1 focus:ring-yellow-400">
+            </div>
+            <div class="col-span-3 sm:col-span-2">
+              <input type="number" step="0.01" min="0" placeholder="Alm." title="Almuerzo ($)" value="${rowD.almuerzo || ''}" oninput="actualizarTotalFormulario()" class="alim-alm w-full rounded border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-1.5 py-1 text-xs text-right focus:outline-none focus:ring-1 focus:ring-yellow-400">
+            </div>
+            <div class="col-span-3 sm:col-span-2">
+              <input type="number" step="0.01" min="0" placeholder="Cen." title="Cena ($)" value="${rowD.cena || ''}" oninput="actualizarTotalFormulario()" class="alim-cen w-full rounded border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-1.5 py-1 text-xs text-right focus:outline-none focus:ring-1 focus:ring-yellow-400">
+            </div>
+            <div class="col-span-3 sm:col-span-2 flex items-center justify-end gap-1">
+              <span class="alim-row-total text-[11px] font-bold text-yellow-300">$0.00</span>
+              <button type="button" onclick="this.closest('.alim-day-row').remove(); actualizarTotalFormulario();" class="text-blue-200 hover:text-yellow-400 px-1 text-xs font-bold" title="Eliminar fila">✕</button>
+            </div>
+          </div>`).join('');
+
+        htmlCards += `
+          <div class="card p-5 space-y-4 border-t-4 border-t-yellow-400 seg-card-dinamica" data-seg="alimentacion" data-dia="${dia}">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h4 class="font-bold text-white">Alimentación${etiquetaDia}</h4>
+                <p class="text-xs text-blue-200">Cargue desayuno, almuerzo o cena según corresponda</p>
+              </div>
+              <button type="button" onclick="agregarFilaAlimentacionEn('alim-lista-${dia}')" class="text-xs font-bold bg-yellow-400/15 text-yellow-300 hover:bg-yellow-400/25 px-2.5 py-1.5 rounded-lg border border-yellow-400/40 transition shrink-0">
+                + Fila
+              </button>
+            </div>
+            <div class="hidden sm:grid sm:grid-cols-12 gap-2 px-1 text-[11px] font-semibold text-blue-200 uppercase">
+              <div class="col-span-4">Fecha</div>
+              <div class="col-span-2 text-right">Des.</div>
+              <div class="col-span-2 text-right">Alm.</div>
+              <div class="col-span-2 text-right">Cen.</div>
+              <div class="col-span-2 text-right">Total</div>
+            </div>
+            <div id="alim-lista-${dia}" class="space-y-2">${rowsAlimHtml}</div>
+            <div class="pt-2 border-t border-[#1e3a6e] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div class="flex justify-between items-center bg-[#0b172a] border border-[#1e3a6e] px-3 py-2 rounded-lg text-xs font-semibold text-white">
+                <span>Subtotal:</span>
+                <span class="seg-alim-subtotal text-sm text-yellow-400 font-bold">$0.00</span>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-blue-100 mb-1">Estatus</label>
+                ${selectEstatus}
+              </div>
+            </div>
+            ${bloqueCompSeg}
+            ${renderBloqueSwitchCredito('alimentacion', dia)}
+          </div>`;
+      }
+    }
+  });
+
+  cont.innerHTML = htmlCards;
+  actualizarTotalFormulario();
+}
+
+function agregarFilaViaticoEn(listaId, concepto = '', costo = '') {
+  const lista = document.getElementById(listaId);
+  if (!lista) return;
   const row = document.createElement('div');
   row.className = 'flex items-center gap-2 viatico-row';
   row.innerHTML = `
-    <input type="text" placeholder="Concepto (ej. Peaje, Taxi, Material)" value="${concepto}" class="v-concepto flex-1 rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400">
+    <input type="text" placeholder="Concepto (ej. Peaje, Taxi, Material)" value="${escaparHtmlAttr(concepto)}" class="v-concepto flex-1 rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-yellow-400">
     <input type="number" step="0.01" min="0" placeholder="0.00" value="${costo}" oninput="actualizarTotalFormulario()" class="v-costo w-24 rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 placeholder-blue-300/40 px-2.5 py-1.5 text-xs text-right font-bold focus:outline-none focus:ring-2 focus:ring-yellow-400">
     <button type="button" onclick="this.parentElement.remove(); actualizarTotalFormulario();" class="text-blue-200 hover:text-yellow-400 px-1.5 py-1 text-xs font-bold" title="Eliminar fila">✕</button>
   `;
   lista.appendChild(row);
 }
 
-function sumarUnDiaISO(fechaStr) {
-  const d = new Date(`${fechaStr}T00:00:00Z`);
-  if (isNaN(d.getTime())) return new Date().toISOString().split('T')[0];
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().split('T')[0];
-}
-
-function agregarFilaAlimentacion(fecha = '', des = '', alm = '', cen = '') {
-  const lista = document.getElementById('alimentacion-dias-lista');
+function agregarFilaAlimentacionEn(listaId, fecha = '', des = '', alm = '', cen = '') {
+  const lista = document.getElementById(listaId);
+  if (!lista) return;
   let fechaSugerida = fecha;
   if (!fechaSugerida) {
     const prevFechas = lista.querySelectorAll('.alim-fecha');
@@ -841,7 +1275,7 @@ function agregarFilaAlimentacion(fecha = '', des = '', alm = '', cen = '') {
     </div>
     <div class="col-span-3 sm:col-span-2 flex items-center justify-end gap-1">
       <span class="alim-row-total text-[11px] font-bold text-yellow-300">$0.00</span>
-      <button type="button" onclick="this.closest('.alim-day-row').remove(); actualizarTotalFormulario();" class="text-blue-200 hover:text-yellow-400 px-1 text-xs font-bold" title="Eliminar día">✕</button>
+      <button type="button" onclick="this.closest('.alim-day-row').remove(); actualizarTotalFormulario();" class="text-blue-200 hover:text-yellow-400 px-1 text-xs font-bold" title="Eliminar fila">✕</button>
     </div>
   `;
   lista.appendChild(row);
@@ -850,32 +1284,34 @@ function agregarFilaAlimentacion(fecha = '', des = '', alm = '', cen = '') {
 
 function actualizarTotalFormulario() {
   let total = 0;
-  if (document.getElementById('chk-traslado').checked) {
-    total += parseFloat(document.getElementById('traslado-costo').value) || 0;
-  }
-  if (document.getElementById('chk-hospedaje').checked) {
-    total += parseFloat(document.getElementById('hospedaje-costo').value) || 0;
-  }
-  if (document.getElementById('chk-viaticos').checked) {
-    let subV = 0;
-    document.querySelectorAll('.v-costo').forEach(inp => subV += parseFloat(inp.value) || 0);
-    document.getElementById('viaticos-subtotal').textContent = `$${subV.toFixed(2)}`;
-    total += subV;
-  }
-  if (document.getElementById('chk-alimentacion').checked) {
-    let subA = 0;
-    document.querySelectorAll('.alim-day-row').forEach(row => {
-      const d = parseFloat(row.querySelector('.alim-des').value) || 0;
-      const a = parseFloat(row.querySelector('.alim-alm').value) || 0;
-      const c = parseFloat(row.querySelector('.alim-cen').value) || 0;
-      const rowSum = d + a + c;
-      row.querySelector('.alim-row-total').textContent = `$${rowSum.toFixed(2)}`;
-      subA += rowSum;
-    });
-    document.getElementById('alim-subtotal').textContent = `$${subA.toFixed(2)}`;
-    total += subA;
-  }
-  document.getElementById('form-total-general').textContent = `$${total.toFixed(2)}`;
+  document.querySelectorAll('.seg-card-dinamica').forEach(card => {
+    const seg = card.getAttribute('data-seg');
+    if (seg === 'traslado' || seg === 'hospedaje') {
+      total += parseFloat(card.querySelector('.seg-costo-input')?.value) || 0;
+    } else if (seg === 'viaticos') {
+      let subV = 0;
+      card.querySelectorAll('.v-costo').forEach(inp => subV += parseFloat(inp.value) || 0);
+      const elSub = card.querySelector('.seg-viaticos-subtotal');
+      if (elSub) elSub.textContent = `$${subV.toFixed(2)}`;
+      total += subV;
+    } else if (seg === 'alimentacion') {
+      let subA = 0;
+      card.querySelectorAll('.alim-day-row').forEach(row => {
+        const d = parseFloat(row.querySelector('.alim-des')?.value) || 0;
+        const a = parseFloat(row.querySelector('.alim-alm')?.value) || 0;
+        const c = parseFloat(row.querySelector('.alim-cen')?.value) || 0;
+        const rowSum = d + a + c;
+        const elRow = row.querySelector('.alim-row-total');
+        if (elRow) elRow.textContent = `$${rowSum.toFixed(2)}`;
+        subA += rowSum;
+      });
+      const elSubA = card.querySelector('.seg-alim-subtotal');
+      if (elSubA) elSubA.textContent = `$${subA.toFixed(2)}`;
+      total += subA;
+    }
+  });
+  const totalEl = document.getElementById('form-total-general');
+  if (totalEl) totalEl.textContent = `$${total.toFixed(2)}`;
 }
 
 function obtenerFechaHoraActual() {
@@ -887,11 +1323,14 @@ function editarExpediente(expId) {
   if (!exp) return;
 
   expedienteEditandoId = exp.id;
+  creditoSeleccionadoPorTarjeta = {};
+
   document.getElementById('edicion-codigo-label').textContent = exp.id;
   document.getElementById('banner-edicion').classList.remove('hidden');
   document.getElementById('btn-submit-registro').textContent = `Guardar Cambios (${exp.id})`;
 
   document.getElementById('reg-fecha').value = exp.fechaAsignacion || '';
+  document.getElementById('reg-cantidad-dias').value = exp.cantidadDias || 1;
   document.getElementById('reg-facilitador').value = exp.facilitador || '';
   mostrarTelefonoFacilitador();
   document.getElementById('reg-accion').value = exp.accion || '';
@@ -902,7 +1341,6 @@ function editarExpediente(expId) {
   const modoExp = exp.tipoComprobante === 'apartado' ? 'apartado' : 'general';
   const radioModo = document.querySelector(`input[name="reg-tipo-comprobante"][value="${modoExp}"]`);
   if (radioModo) radioModo.checked = true;
-  cambiarTipoComprobanteForm();
 
   const estadoEl = document.getElementById('reg-comprobante-estado');
   const btnQuitar = document.getElementById('btn-quitar-comprobante');
@@ -917,104 +1355,86 @@ function editarExpediente(expId) {
     btnQuitar.classList.add('hidden');
   }
 
-  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-    const fInp = document.getElementById(`${seg}-comprobante-file`);
-    const estSeg = document.getElementById(`${seg}-comprobante-estado`);
-    if (fInp) fInp.value = '';
-    const segData = exp.segmentos?.[seg];
-    if (estSeg) {
-      if (segData && segData.comprobanteNombre && segData.comprobanteUrl) {
-        estSeg.textContent = `Soporte actual: "${segData.comprobanteNombre}" (suba otro para reemplazar).`;
-        estSeg.className = 'text-[11px] text-emerald-300 font-medium';
-      } else {
-        estSeg.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
-        estSeg.className = 'text-[11px] text-amber-300';
-      }
+  const segsActivos = obtenerSegmentosActivos(exp);
+  const tiposActivos = new Set(segsActivos.map(s => s.tipo));
+  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(t => {
+    const chk = document.getElementById(`chk-${t}`);
+    if (chk) chk.checked = tiposActivos.has(t);
+  });
+
+  const datosInit = {};
+  segsActivos.forEach(s => {
+    const dia = s.diaNumero || 1;
+    const key = `${s.tipo}_${dia}`;
+    if (s.esCredito && s.proveedorCreditoId) {
+      creditoSeleccionadoPorTarjeta[key] = {
+        db_id: s.proveedorCreditoId,
+        nombre: s.proveedorCreditoNombre || 'Proveedor'
+      };
+    }
+    if (s.tipo === 'traslado') {
+      const partes = (s.detalle || '').split('→').map(x => x.trim());
+      datosInit[key] = {
+        origen: partes[0] || '',
+        destino: partes[1] || '',
+        chofer: s.chofer || '',
+        fechaInicio: s.fechaInicio || exp.fechaAsignacion,
+        fechaFin: s.fechaFin || exp.fechaAsignacion,
+        costo: s.costo,
+        estatus: s.estatus,
+        comprobanteNombre: s.comprobanteNombre || ''
+      };
+    } else if (s.tipo === 'hospedaje') {
+      datosInit[key] = {
+        lugar: s.detalle || '',
+        fechaInicio: s.fechaInicio || exp.fechaAsignacion,
+        fechaFin: s.fechaFin || exp.fechaAsignacion,
+        costo: s.costo,
+        estatus: s.estatus,
+        comprobanteNombre: s.comprobanteNombre || ''
+      };
+    } else if (s.tipo === 'viaticos') {
+      datosInit[key] = {
+        fechaInicio: s.fechaInicio || exp.fechaAsignacion,
+        fechaFin: s.fechaFin || exp.fechaAsignacion,
+        items: Array.isArray(s.items) ? s.items : [],
+        estatus: s.estatus,
+        comprobanteNombre: s.comprobanteNombre || ''
+      };
+    } else if (s.tipo === 'alimentacion') {
+      datosInit[key] = {
+        dias: Array.isArray(s.dias) ? s.dias : [],
+        estatus: s.estatus,
+        comprobanteNombre: s.comprobanteNombre || ''
+      };
     }
   });
 
-  const s = exp.segmentos;
-
-  // Traslado
-  document.getElementById('chk-traslado').checked = Boolean(s.traslado?.activo);
-  toggleSegmentCard('traslado');
-  const partesRuta = (s.traslado?.detalle || '').split('→').map(x => x.trim());
-  document.getElementById('traslado-origen').value = partesRuta[0] || '';
-  document.getElementById('traslado-destino').value = partesRuta[1] || '';
-  document.getElementById('traslado-chofer').value = s.traslado?.chofer || '';
-  document.getElementById('traslado-fecha-salida').value = s.traslado?.fechaInicio || exp.fechaAsignacion;
-  document.getElementById('traslado-fecha-llegada').value = s.traslado?.fechaFin || exp.fechaAsignacion;
-  document.getElementById('traslado-costo').value = s.traslado?.activo ? s.traslado.costo : '';
-  document.getElementById('traslado-estatus').value = s.traslado?.estatus || 'Pendiente';
-
-  // Hospedaje
-  document.getElementById('chk-hospedaje').checked = Boolean(s.hospedaje?.activo);
-  toggleSegmentCard('hospedaje');
-  document.getElementById('hospedaje-lugar').value = s.hospedaje?.detalle || '';
-  document.getElementById('hospedaje-fecha-ingreso').value = s.hospedaje?.fechaInicio || exp.fechaAsignacion;
-  document.getElementById('hospedaje-fecha-egreso').value = s.hospedaje?.fechaFin || exp.fechaAsignacion;
-  document.getElementById('hospedaje-costo').value = s.hospedaje?.activo ? s.hospedaje.costo : '';
-  document.getElementById('hospedaje-estatus').value = s.hospedaje?.estatus || 'Pendiente';
-
-  // Viáticos
-  document.getElementById('chk-viaticos').checked = Boolean(s.viaticos?.activo);
-  toggleSegmentCard('viaticos');
-  document.getElementById('viaticos-fecha-inicio').value = s.viaticos?.fechaInicio || exp.fechaAsignacion;
-  document.getElementById('viaticos-fecha-fin').value = s.viaticos?.fechaFin || exp.fechaAsignacion;
-  document.getElementById('viaticos-lista').innerHTML = '';
-  if (s.viaticos?.activo && Array.isArray(s.viaticos.items) && s.viaticos.items.length > 0) {
-    s.viaticos.items.forEach(item => agregarFilaViatico(item.concepto, item.costo));
-  } else {
-    agregarFilaViatico();
-  }
-  document.getElementById('viaticos-estatus').value = s.viaticos?.estatus || 'Pendiente';
-
-  // Alimentación
-  document.getElementById('chk-alimentacion').checked = Boolean(s.alimentacion?.activo);
-  toggleSegmentCard('alimentacion');
-  document.getElementById('alimentacion-dias-lista').innerHTML = '';
-  if (s.alimentacion?.activo && Array.isArray(s.alimentacion.dias) && s.alimentacion.dias.length > 0) {
-    s.alimentacion.dias.forEach(d => agregarFilaAlimentacion(d.fecha, d.desayuno || '', d.almuerzo || '', d.cena || ''));
-  } else {
-    agregarFilaAlimentacion(exp.fechaAsignacion);
-  }
-  document.getElementById('alimentacion-estatus').value = s.alimentacion?.estatus || 'Pendiente';
-
-  actualizarTotalFormulario();
+  renderizarTarjetasSegmentos(datosInit);
+  cambiarTipoComprobanteForm();
   switchTab('registro');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function cancelarEdicion() {
   expedienteEditandoId = null;
+  creditoSeleccionadoPorTarjeta = {};
   document.getElementById('banner-edicion').classList.add('hidden');
   document.getElementById('btn-submit-registro').textContent = 'Guardar Registro Logístico';
   document.getElementById('form-registro').reset();
+  document.getElementById('reg-cantidad-dias').value = '1';
   const radioGen = document.querySelector('input[name="reg-tipo-comprobante"][value="general"]');
   if (radioGen) radioGen.checked = true;
-  cambiarTipoComprobanteForm();
   quitarArchivoOperacion();
-  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-    const fInp = document.getElementById(`${seg}-comprobante-file`);
-    const estSeg = document.getElementById(`${seg}-comprobante-estado`);
-    if (fInp) fInp.value = '';
-    if (estSeg) {
-      estSeg.textContent = 'Sin comprobante adjunto — Estatus en "Pendiente".';
-      estSeg.className = 'text-[11px] text-amber-300';
-    }
-  });
   document.getElementById('reg-facilitador-tel').classList.add('hidden');
   ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-    document.getElementById(`chk-${seg}`).checked = true;
-    document.getElementById(`card-${seg}`).style.display = 'block';
+    const chk = document.getElementById(`chk-${seg}`);
+    if (chk) chk.checked = true;
   });
   inicializarFechasPorDefecto();
   actualizarUITasa();
-  document.getElementById('viaticos-lista').innerHTML = '';
-  agregarFilaViatico('Peajes / Movilidad local', '');
-  document.getElementById('alimentacion-dias-lista').innerHTML = '';
-  agregarFilaAlimentacion();
-  actualizarTotalFormulario();
+  renderizarTarjetasSegmentos({});
+  cambiarTipoComprobanteForm();
 }
 
 async function guardarRegistro(e) {
@@ -1024,18 +1444,15 @@ async function guardarRegistro(e) {
   const codigoEditando = expedienteEditandoId;
 
   const fechaAsignacion = document.getElementById('reg-fecha').value;
+  const cantidadDias = Math.max(1, parseInt(document.getElementById('reg-cantidad-dias').value, 10) || 1);
   const facilitador = document.getElementById('reg-facilitador').value;
   const accion = document.getElementById('reg-accion').value;
   const cliente = document.getElementById('reg-cliente').value;
   const lugar = document.getElementById('reg-lugar').value.trim();
   const tasaDolar = parseFloat(document.getElementById('reg-tasa-dolar').value) || 0;
 
-  const actT = document.getElementById('chk-traslado').checked;
-  const actH = document.getElementById('chk-hospedaje').checked;
-  const actV = document.getElementById('chk-viaticos').checked;
-  const actA = document.getElementById('chk-alimentacion').checked;
-
-  if (!actT && !actH && !actV && !actA) {
+  const cards = Array.from(document.querySelectorAll('.seg-card-dinamica'));
+  if (cards.length === 0) {
     showToast('Seleccione al menos un apartado logístico.', 'error');
     return;
   }
@@ -1051,94 +1468,128 @@ async function guardarRegistro(e) {
       compInfo = await subirArchivoComprobante(compInp.files[0]);
     }
 
-    const compSegs = {};
-    if (tipoComprobante === 'apartado') {
-      for (const seg of ['traslado', 'hospedaje', 'viaticos', 'alimentacion']) {
-        const inpSeg = document.getElementById(`${seg}-comprobante-file`);
+    const segmentosLista = [];
+
+    for (const card of cards) {
+      const seg = card.getAttribute('data-seg');
+      const diaNumero = parseInt(card.getAttribute('data-dia'), 10) || 1;
+      const key = `${seg}_${diaNumero}`;
+      const estatus = card.querySelector('.seg-estatus')?.value || 'Pendiente';
+
+      const provCred = creditoSeleccionadoPorTarjeta[key] || null;
+      const esCredito = Boolean(provCred && provCred.db_id);
+
+      let compSegObj = {};
+      if (tipoComprobante === 'apartado') {
+        const inpSeg = document.getElementById(`comp-file-${key}`);
         if (inpSeg && inpSeg.files && inpSeg.files[0]) {
-          compSegs[seg] = await subirArchivoComprobante(inpSeg.files[0]);
+          const uploaded = await subirArchivoComprobante(inpSeg.files[0]);
+          compSegObj = {
+            comprobanteNombre: uploaded.comprobanteNombre,
+            comprobanteUrl: uploaded.comprobanteUrl
+          };
         }
       }
-    }
 
-    const vItems = [];
-    let vTotal = 0;
-    if (actV) {
-      document.querySelectorAll('.viatico-row').forEach(row => {
-        const con = row.querySelector('.v-concepto').value.trim() || 'Viático general';
-        const cos = parseFloat(row.querySelector('.v-costo').value) || 0;
-        if (cos > 0) { vItems.push({ concepto: con, costo: cos }); vTotal += cos; }
-      });
-    }
-
-    const alimDias = [];
-    let alimTotal = 0;
-    if (actA) {
-      document.querySelectorAll('.alim-day-row').forEach(row => {
-        const f = row.querySelector('.alim-fecha').value || fechaAsignacion;
-        const d = parseFloat(row.querySelector('.alim-des').value) || 0;
-        const a = parseFloat(row.querySelector('.alim-alm').value) || 0;
-        const c = parseFloat(row.querySelector('.alim-cen').value) || 0;
-        const sumaDia = d + a + c;
-        if (sumaDia > 0 || alimDias.length === 0) {
-          alimDias.push({ fecha: f, desayuno: d, almuerzo: a, cena: c });
-          alimTotal += sumaDia;
-        }
-      });
-    }
-
-    const segmentosPayload = {
-      traslado: {
-        activo: actT,
-        detalle: `${document.getElementById('traslado-origen').value || 'Origen'} → ${document.getElementById('traslado-destino').value || 'Destino'}`,
-        chofer: document.getElementById('traslado-chofer').value.trim() || 'No especificado',
-        fechaInicio: document.getElementById('traslado-fecha-salida').value,
-        fechaFin: document.getElementById('traslado-fecha-llegada').value,
-        costo: actT ? (parseFloat(document.getElementById('traslado-costo').value) || 0) : 0,
-        estatus: actT ? document.getElementById('traslado-estatus').value : 'Pendiente'
-      },
-      hospedaje: {
-        activo: actH,
-        detalle: document.getElementById('hospedaje-lugar').value || 'Hospedaje asignado',
-        fechaInicio: document.getElementById('hospedaje-fecha-ingreso').value,
-        fechaFin: document.getElementById('hospedaje-fecha-egreso').value,
-        costo: actH ? (parseFloat(document.getElementById('hospedaje-costo').value) || 0) : 0,
-        estatus: actH ? document.getElementById('hospedaje-estatus').value : 'Pendiente'
-      },
-      viaticos: {
-        activo: actV,
-        fechaInicio: document.getElementById('viaticos-fecha-inicio').value,
-        fechaFin: document.getElementById('viaticos-fecha-fin').value,
-        items: vItems,
-        costo: actV ? vTotal : 0,
-        estatus: actV ? document.getElementById('viaticos-estatus').value : 'Pendiente'
-      },
-      alimentacion: {
-        activo: actA,
-        dias: alimDias,
-        costo: actA ? alimTotal : 0,
-        estatus: actA ? document.getElementById('alimentacion-estatus').value : 'Pendiente'
+      if (seg === 'traslado') {
+        const origen = card.querySelector('.seg-traslado-origen')?.value.trim() || 'Origen';
+        const destino = card.querySelector('.seg-traslado-destino')?.value.trim() || 'Destino';
+        const chofer = card.querySelector('.seg-traslado-chofer')?.value.trim() || 'No especificado';
+        const fechaInicio = card.querySelector('.seg-traslado-f-ini')?.value || fechaAsignacion;
+        const fechaFin = card.querySelector('.seg-traslado-f-fin')?.value || fechaAsignacion;
+        const costo = parseFloat(card.querySelector('.seg-costo-input')?.value) || 0;
+        segmentosLista.push({
+          tipo: 'traslado',
+          diaNumero,
+          detalle: `${origen} → ${destino}`,
+          chofer,
+          fechaInicio,
+          fechaFin,
+          costo,
+          estatus,
+          esCredito,
+          proveedorCreditoId: esCredito ? provCred.db_id : null,
+          ...compSegObj
+        });
+      } else if (seg === 'hospedaje') {
+        const detalle = card.querySelector('.seg-hospedaje-lugar')?.value.trim() || 'Hospedaje asignado';
+        const fechaInicio = card.querySelector('.seg-hospedaje-f-ini')?.value || fechaAsignacion;
+        const fechaFin = card.querySelector('.seg-hospedaje-f-fin')?.value || fechaAsignacion;
+        const costo = parseFloat(card.querySelector('.seg-costo-input')?.value) || 0;
+        segmentosLista.push({
+          tipo: 'hospedaje',
+          diaNumero,
+          detalle,
+          fechaInicio,
+          fechaFin,
+          costo,
+          estatus,
+          esCredito,
+          proveedorCreditoId: esCredito ? provCred.db_id : null,
+          ...compSegObj
+        });
+      } else if (seg === 'viaticos') {
+        const fechaInicio = card.querySelector('.seg-viaticos-f-ini')?.value || fechaAsignacion;
+        const fechaFin = card.querySelector('.seg-viaticos-f-fin')?.value || fechaAsignacion;
+        const items = [];
+        let vTotal = 0;
+        card.querySelectorAll('.viatico-row').forEach(row => {
+          const con = row.querySelector('.v-concepto')?.value.trim() || 'Viático general';
+          const cos = parseFloat(row.querySelector('.v-costo')?.value) || 0;
+          if (cos > 0) {
+            items.push({ concepto: con, costo: cos });
+            vTotal += cos;
+          }
+        });
+        segmentosLista.push({
+          tipo: 'viaticos',
+          diaNumero,
+          fechaInicio,
+          fechaFin,
+          items,
+          costo: vTotal,
+          estatus,
+          esCredito,
+          proveedorCreditoId: esCredito ? provCred.db_id : null,
+          ...compSegObj
+        });
+      } else if (seg === 'alimentacion') {
+        const dias = [];
+        let alimTotal = 0;
+        card.querySelectorAll('.alim-day-row').forEach(row => {
+          const f = row.querySelector('.alim-fecha')?.value || fechaAsignacion;
+          const d = parseFloat(row.querySelector('.alim-des')?.value) || 0;
+          const a = parseFloat(row.querySelector('.alim-alm')?.value) || 0;
+          const c = parseFloat(row.querySelector('.alim-cen')?.value) || 0;
+          const sumaDia = d + a + c;
+          if (sumaDia > 0 || dias.length === 0) {
+            dias.push({ fecha: f, desayuno: d, almuerzo: a, cena: c });
+            alimTotal += sumaDia;
+          }
+        });
+        segmentosLista.push({
+          tipo: 'alimentacion',
+          diaNumero,
+          dias,
+          costo: alimTotal,
+          estatus,
+          esCredito,
+          proveedorCreditoId: esCredito ? provCred.db_id : null,
+          ...compSegObj
+        });
       }
-    };
-
-    if (tipoComprobante === 'apartado') {
-      ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(seg => {
-        if (compSegs[seg]) {
-          segmentosPayload[seg].comprobanteNombre = compSegs[seg].comprobanteNombre;
-          segmentosPayload[seg].comprobanteUrl = compSegs[seg].comprobanteUrl;
-        }
-      });
     }
 
     const payloadEnvio = {
       fechaAsignacion,
+      cantidadDias,
       facilitador,
       accion,
       cliente,
       lugar,
       tasaDolar,
       tipoComprobante,
-      segmentos: segmentosPayload
+      segmentosLista
     };
 
     if (esEdicion) {
@@ -1244,9 +1695,7 @@ function actualizarResumenSeleccion() {
 
   seleccionados.forEach(exp => {
     const tasa = Number(exp.tasaDolar) || 0;
-    ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
-      const seg = exp.segmentos[k];
-      if (!seg.activo) return;
+    obtenerSegmentosActivos(exp).forEach(seg => {
       const montoBs = seg.costo * tasa;
       if (seg.estatus === 'Pagado') {
         sumPagado += seg.costo;
@@ -1359,23 +1808,36 @@ function renderControlFacilitadores() {
   }
 
   filtrados.forEach(exp => {
-    const s = exp.segmentos;
-    const totalExp = (s.traslado.activo ? s.traslado.costo : 0) +
-                     (s.hospedaje.activo ? s.hospedaje.costo : 0) +
-                     (s.viaticos.activo ? s.viaticos.costo : 0) +
-                     (s.alimentacion.activo ? s.alimentacion.costo : 0);
-
-    const alimInfo = formatearDetalleAlimentacion(s.alimentacion);
+    const segsActivos = obtenerSegmentosActivos(exp);
+    const totalExp = segsActivos.reduce((acc, seg) => acc + (Number(seg.costo) || 0), 0);
     const estaSeleccionado = !expedientesDeseleccionados.has(exp.id);
     const tieneComprobante = Boolean(exp.comprobanteNombre && exp.comprobanteUrl);
-    const detalleTraslado = `${s.traslado.detalle}${s.traslado.chofer ? ` • Chofer: ${s.traslado.chofer}` : ''}`;
+    const cantDias = exp.cantidadDias || 1;
+    const nombresSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
 
-    const filasHtml = [
-      renderFilaSegmento(exp, 'traslado', 'Traslado', detalleTraslado, `Salida: ${s.traslado.fechaInicio || 'N/A'} | Llegada: ${s.traslado.fechaFin || 'N/A'}`),
-      renderFilaSegmento(exp, 'hospedaje', 'Hospedaje', s.hospedaje.detalle, `Ingreso: ${s.hospedaje.fechaInicio || 'N/A'} | Egreso: ${s.hospedaje.fechaFin || 'N/A'}`),
-      renderFilaSegmento(exp, 'viaticos', 'Viáticos', s.viaticos.items.map(i => `${i.concepto} ($${i.costo.toFixed(2)})`).join(', ') || 'Sin desglose', `Cobertura: ${s.viaticos.fechaInicio || 'N/A'} al ${s.viaticos.fechaFin || 'N/A'}`),
-      renderFilaSegmento(exp, 'alimentacion', 'Alimentación', alimInfo.titulo, alimInfo.sub)
-    ].join('');
+    const filasHtml = segsActivos.map(seg => {
+      const labelDia = cantDias > 1 ? ` (Día ${seg.diaNumero || 1})` : '';
+      const nombreCol = `${nombresSeg[seg.tipo] || seg.tipo}${labelDia}`;
+      let detalle = '';
+      let rangoFechas = '';
+
+      if (seg.tipo === 'traslado') {
+        detalle = `${seg.detalle}${seg.chofer ? ` • Chofer: ${seg.chofer}` : ''}`;
+        rangoFechas = `Salida: ${seg.fechaInicio || 'N/A'} | Llegada: ${seg.fechaFin || 'N/A'}`;
+      } else if (seg.tipo === 'hospedaje') {
+        detalle = seg.detalle || 'Hospedaje';
+        rangoFechas = `Ingreso: ${seg.fechaInicio || 'N/A'} | Egreso: ${seg.fechaFin || 'N/A'}`;
+      } else if (seg.tipo === 'viaticos') {
+        detalle = (seg.items || []).map(i => `${i.concepto} ($${Number(i.costo || 0).toFixed(2)})`).join(', ') || 'Sin desglose';
+        rangoFechas = `Cobertura: ${seg.fechaInicio || 'N/A'} al ${seg.fechaFin || 'N/A'}`;
+      } else if (seg.tipo === 'alimentacion') {
+        const alimInfo = formatearDetalleAlimentacion(seg);
+        detalle = alimInfo.titulo;
+        rangoFechas = alimInfo.sub;
+      }
+
+      return renderFilaSegmento(exp, seg, nombreCol, detalle, rangoFechas);
+    }).join('');
 
     const esPorApartado = exp.tipoComprobante === 'apartado';
     const comprobanteHeaderHtml = esPorApartado
@@ -1463,12 +1925,18 @@ function renderControlFacilitadores() {
   });
 }
 
-function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
-  const seg = exp.segmentos[key];
-  if (!seg.activo) return '';
+function renderFilaSegmento(exp, seg, nombre, detalle, rangoFechas) {
   const badgeClass = seg.estatus === 'Pagado' ? 'badge-pagado' : (seg.estatus === 'En Proceso' ? 'badge-proceso' : 'badge-pendiente');
   const esPorApartado = exp.tipoComprobante === 'apartado';
   const tieneCompSeg = Boolean(seg.comprobanteNombre && seg.comprobanteUrl);
+  const segIdArg = seg.segId || 'null';
+  const diaNum = seg.diaNumero || 1;
+
+  const badgeCredito = seg.esCredito
+    ? `<span class="inline-flex items-center gap-1 mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+        A crédito: ${seg.proveedorCreditoNombre || 'Proveedor'}${seg.montoAbonado > 0 ? ` • Abonado: $${Number(seg.montoAbonado).toFixed(2)}` : ''}
+       </span>`
+    : '';
 
   const compCeldaHtml = esPorApartado
     ? `<td class="px-5 py-3 whitespace-nowrap">
@@ -1477,12 +1945,12 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
               <a href="${seg.comprobanteUrl}" target="_blank" class="text-[11px] text-emerald-300 hover:underline font-semibold truncate max-w-[130px]" title="${seg.comprobanteNombre}">${seg.comprobanteNombre}</a>
               <label class="text-[10px] text-yellow-300 hover:text-yellow-200 cursor-pointer underline">
                 Cambiar
-                <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', '${key}', this)">
+                <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', ${segIdArg}, '${seg.tipo}', ${diaNum}, this)">
               </label>
             </div>`
           : `<label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 cursor-pointer transition">
               <span>Subir</span>
-              <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', '${key}', this)">
+              <input type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg" onchange="subirComprobanteSegmento('${exp.id}', ${segIdArg}, '${seg.tipo}', ${diaNum}, this)">
             </label>`
         }
       </td>`
@@ -1490,18 +1958,21 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
 
   return `
     <tr class="hover:bg-[#172e54]/60">
-      <td class="px-5 py-3 font-semibold text-white whitespace-nowrap">${nombre}</td>
+      <td class="px-5 py-3 font-semibold text-white whitespace-nowrap">
+        <div>${nombre}</div>
+        ${badgeCredito}
+      </td>
       <td class="px-5 py-3">
         <p class="text-white text-xs font-medium">${detalle}</p>
         ${rangoFechas ? `<p class="text-[11px] text-blue-200 mt-0.5">${rangoFechas}</p>` : ''}
       </td>
       ${compCeldaHtml}
       <td class="px-5 py-3 text-right whitespace-nowrap">
-        <p class="font-bold text-yellow-300">$${seg.costo.toFixed(2)}</p>
+        <p class="font-bold text-yellow-300">$${Number(seg.costo || 0).toFixed(2)}</p>
         <p class="text-[11px] text-blue-200">${exp.tasaDolar > 0 ? formatearBs(seg.costo * exp.tasaDolar) : '—'}</p>
       </td>
       <td class="px-5 py-3 whitespace-nowrap">
-        <select onchange="cambiarEstatusExpediente('${exp.id}', '${key}', this)" class="text-xs font-semibold rounded-full px-3 py-1 cursor-pointer focus:outline-none ${badgeClass}">
+        <select onchange="cambiarEstatusExpediente('${exp.id}', ${segIdArg}, '${seg.tipo}', ${diaNum}, this)" class="text-xs font-semibold rounded-full px-3 py-1 cursor-pointer focus:outline-none ${badgeClass}">
           <option value="Pendiente" ${seg.estatus === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
           <option value="En Proceso" ${seg.estatus === 'En Proceso' ? 'selected' : ''}>En Proceso</option>
           <option value="Pagado" ${seg.estatus === 'Pagado' ? 'selected' : ''}>Pagado</option>
@@ -1511,7 +1982,7 @@ function renderFilaSegmento(exp, key, nombre, detalle, rangoFechas) {
   `;
 }
 
-async function subirComprobanteSegmento(expId, segKey, input) {
+async function subirComprobanteSegmento(expId, segId, segKey, diaNumero, input) {
   if (!input.files || !input.files[0]) return;
   const file = input.files[0];
   const exp = expedientes.find(e => e.id === expId);
@@ -1527,7 +1998,9 @@ async function subirComprobanteSegmento(expId, segKey, input) {
       body: JSON.stringify({
         codigo: expId,
         operacion: 'comprobante_segmento',
+        segId,
         segKey,
+        diaNumero,
         comprobanteNombre: uploadRes.comprobanteNombre,
         comprobanteUrl: uploadRes.comprobanteUrl
       })
@@ -1540,11 +2013,14 @@ async function subirComprobanteSegmento(expId, segKey, input) {
       throw new Error(data.error || 'No se pudo vincular el comprobante del apartado.');
     }
 
-    exp.segmentos[segKey].comprobanteNombre = uploadRes.comprobanteNombre;
-    exp.segmentos[segKey].comprobanteUrl = uploadRes.comprobanteUrl;
+    const segObj = obtenerSegmentosActivos(exp).find(s => (segId && s.segId === segId) || (s.tipo === segKey && (s.diaNumero || 1) === diaNumero));
+    if (segObj) {
+      segObj.comprobanteNombre = uploadRes.comprobanteNombre;
+      segObj.comprobanteUrl = uploadRes.comprobanteUrl;
+    }
     if (data.movimiento) movimientos.unshift(data.movimiento);
 
-    showToast(`Comprobante de ${segKey} cargado en ${exp.id}.`);
+    showToast(`Comprobante de ${segKey} (Día ${diaNumero}) cargado en ${exp.id}.`);
     renderControlFacilitadores();
   } catch (err) {
     showToast(err.message, 'error');
@@ -1625,17 +2101,18 @@ async function borrarExpediente(expId) {
   }
 }
 
-async function cambiarEstatusExpediente(expId, segKey, selectEl) {
+async function cambiarEstatusExpediente(expId, segId, segKey, diaNumero, selectEl) {
   const exp = expedientes.find(e => e.id === expId);
   if (!exp) return;
-  const seg = exp.segmentos[segKey];
+  const seg = obtenerSegmentosActivos(exp).find(s => (segId && s.segId === segId) || (s.tipo === segKey && (s.diaNumero || 1) === diaNumero));
+  if (!seg) return;
   const anterior = seg.estatus;
   const nuevoEstatus = selectEl.value;
 
   if (nuevoEstatus !== 'Pendiente') {
     if (exp.tipoComprobante === 'apartado' && !seg.comprobanteUrl) {
       selectEl.value = anterior;
-      showToast(`Acción denegada: Suba primero el comprobante del apartado ${segKey} en ${exp.id}.`, 'error');
+      showToast(`Acción denegada: Suba primero el comprobante de ${segKey} (Día ${diaNumero}) en ${exp.id}.`, 'error');
       return;
     }
     if (exp.tipoComprobante !== 'apartado' && !exp.comprobanteUrl) {
@@ -1654,7 +2131,9 @@ async function cambiarEstatusExpediente(expId, segKey, selectEl) {
       body: JSON.stringify({
         codigo: expId,
         operacion: 'estatus',
+        segId,
         segKey,
+        diaNumero,
         nuevoEstatus
       })
     });
@@ -1698,454 +2177,4 @@ function exportarReportePDF() {
   const pageWidth = doc.internal.pageSize.getWidth();
   const periodo = obtenerPeriodoSeleccionado();
   const fFac = document.getElementById('filtro-facilitador').value;
-  const fCli = document.getElementById('filtro-cliente').value;
-  const qLugar = document.getElementById('filtro-lugar').value.trim();
-
-  doc.setFillColor(10, 22, 40);
-  doc.rect(0, 0, pageWidth, 26, 'F');
-  doc.setFillColor(250, 204, 21);
-  doc.rect(0, 26, pageWidth, 1.8, 'F');
-
-  doc.setTextColor(250, 204, 21);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('LOGIPAGOS', 14, 12);
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(11);
-  doc.text('REPORTE DE CONTROL LOGÍSTICO — SELECCIÓN DE OPERACIONES', 14, 19);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(191, 219, 254);
-  doc.text(`Emitido: ${obtenerFechaHoraActual()}`, pageWidth - 14, 12, { align: 'right' });
-  doc.text(`Expedientes seleccionados: ${seleccionados.length}`, pageWidth - 14, 19, { align: 'right' });
-
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(`Período: ${periodo.etiqueta}`, 14, 35);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  const filtrosTexto = [
-    `Facilitador: ${fFac === 'TODOS' ? 'Todos / Selección manual' : fFac}`,
-    `Cliente: ${fCli === 'TODOS' ? 'Todos' : fCli}`,
-    `Lugar: ${qLugar || 'Todos'}`
-  ].join('   |   ');
-  doc.text(filtrosTexto, 14, 40.5);
-
-  const statsSeg = {
-    traslado: { nombre: 'Traslado', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
-    hospedaje: { nombre: 'Hospedaje', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
-    viaticos: { nombre: 'Viáticos', Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
-    alimentacion: { nombre: 'Alimentación', Pendiente: 0, 'En Proceso': 0, Pagado: 0 }
-  };
-
-  const filasDetalle = [];
-  const etiquetasSeg = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
-
-  seleccionados.forEach(exp => {
-    ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
-      const seg = exp.segmentos[k];
-      if (!seg.activo) return;
-      statsSeg[k][seg.estatus] += seg.costo;
-      const compTexto = exp.tipoComprobante === 'apartado'
-        ? (seg.comprobanteNombre ? `Apartado: ${seg.comprobanteNombre}` : 'Sin comprobante')
-        : (exp.comprobanteNombre ? `General: ${exp.comprobanteNombre}` : 'Sin comprobante');
-
-      let detalleTxt = '';
-      if (k === 'traslado') {
-        const choferTxt = seg.chofer ? ` | Chofer: ${seg.chofer}` : '';
-        detalleTxt = `${seg.detalle}${choferTxt} (Sal: ${seg.fechaInicio || '-'} / Lleg: ${seg.fechaFin || '-'})`;
-      } else if (k === 'hospedaje') {
-        detalleTxt = `${seg.detalle} (Ing: ${seg.fechaInicio || '-'} / Egr: ${seg.fechaFin || '-'})`;
-      } else if (k === 'viaticos') {
-        const itemsTxt = seg.items.map(i => `${i.concepto} ($${i.costo.toFixed(2)})`).join(', ') || 'Viáticos';
-        detalleTxt = `${itemsTxt} (${seg.fechaInicio || '-'} al ${seg.fechaFin || '-'})`;
-      } else {
-        detalleTxt = (seg.dias || []).map(d => {
-          const c = [];
-          if (d.desayuno > 0) c.push(`D:$${d.desayuno.toFixed(2)}`);
-          if (d.almuerzo > 0) c.push(`A:$${d.almuerzo.toFixed(2)}`);
-          if (d.cena > 0) c.push(`C:$${d.cena.toFixed(2)}`);
-          return `${d.fecha} [${c.join(' ') || '$0'}]`;
-        }).join('\n');
-      }
-
-      filasDetalle.push([
-        `${exp.id}\nAsig: ${exp.fechaAsignacion}`,
-        `${exp.facilitador}\n${exp.telefonoFacilitador || ''}`,
-        `${exp.cliente}\n${exp.lugar}`,
-        etiquetasSeg[k],
-        detalleTxt,
-        compTexto,
-        seg.estatus,
-        `$${seg.costo.toFixed(2)}`
-      ]);
-    });
-  });
-
-  let totPend = 0, totProc = 0, totPag = 0;
-  Object.values(statsSeg).forEach(s => {
-    totPend += s.Pendiente; totProc += s['En Proceso']; totPag += s.Pagado;
-  });
-  const granTotal = totPend + totProc + totPag;
-
-  const kpis = [
-    { label: 'TOTAL SELECCIÓN', val: `$${granTotal.toFixed(2)}`, bg: [241, 245, 249], border: [15, 23, 42], text: [15, 23, 42] },
-    { label: 'TOTAL PAGADO', val: `$${totPag.toFixed(2)}`, bg: [236, 253, 245], border: [16, 185, 129], text: [6, 95, 70] },
-    { label: 'EN PROCESO', val: `$${totProc.toFixed(2)}`, bg: [239, 246, 255], border: [59, 130, 246], text: [30, 64, 175] },
-    { label: 'PENDIENTE POR PAGAR', val: `$${totPend.toFixed(2)}`, bg: [255, 251, 235], border: [245, 158, 11], text: [146, 64, 14] }
-  ];
-
-  const boxW = (pageWidth - 28 - 12) / 4;
-  kpis.forEach((k, idx) => {
-    const x = 14 + idx * (boxW + 4);
-    doc.setFillColor(...k.bg);
-    doc.setDrawColor(...k.border);
-    doc.roundedRect(x, 45, boxW, 15, 2, 2, 'FD');
-    doc.setFontSize(7.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...k.text);
-    doc.text(k.label, x + 4, 50.5);
-    doc.setFontSize(11);
-    doc.text(k.val, x + 4, 57);
-  });
-
-  const bodyResumen = Object.values(statsSeg).map(s => {
-    const sub = s.Pendiente + s['En Proceso'] + s.Pagado;
-    return [
-      s.nombre,
-      `$${s.Pendiente.toFixed(2)}`,
-      `$${s['En Proceso'].toFixed(2)}`,
-      `$${s.Pagado.toFixed(2)}`,
-      `$${sub.toFixed(2)}`
-    ];
-  });
-  bodyResumen.push([
-    'TOTAL CONSOLIDADO',
-    `$${totPend.toFixed(2)}`,
-    `$${totProc.toFixed(2)}`,
-    `$${totPag.toFixed(2)}`,
-    `$${granTotal.toFixed(2)}`
-  ]);
-
-  doc.autoTable({
-    startY: 65,
-    head: [['Segmento Logístico', 'Pendiente', 'En Proceso', 'Pagado', 'Total Área']],
-    body: bodyResumen,
-    theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.3 },
-    headStyles: { fillColor: [17, 34, 64], textColor: [250, 204, 21], fontStyle: 'bold' },
-    columnStyles: {
-      1: { halign: 'right' },
-      2: { halign: 'right' },
-      3: { halign: 'right' },
-      4: { halign: 'right', fontStyle: 'bold' }
-    },
-    didParseCell: (data) => {
-      if (data.row.index === bodyResumen.length - 1) {
-        data.cell.styles.fillColor = [241, 245, 249];
-        data.cell.styles.fontStyle = 'bold';
-      }
-    }
-  });
-
-  doc.autoTable({
-    startY: doc.lastAutoTable.finalY + 7,
-    head: [['Expediente', 'Facilitador', 'Cliente / Lugar', 'Área', 'Detalle y Desglose Diario', 'Comprobante Operación', 'Estatus', 'Costo']],
-    body: filasDetalle,
-    theme: 'striped',
-    styles: { fontSize: 7.4, cellPadding: 2.3, valign: 'middle' },
-    headStyles: { fillColor: [10, 22, 40], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 23 },
-      1: { cellWidth: 34 },
-      2: { cellWidth: 35 },
-      3: { cellWidth: 22, fontStyle: 'bold' },
-      4: { cellWidth: 'auto' },
-      5: { cellWidth: 34 },
-      6: { cellWidth: 21, halign: 'center', fontStyle: 'bold' },
-      7: { cellWidth: 21, halign: 'right', fontStyle: 'bold' }
-    },
-    didParseCell: (data) => {
-      if (data.section === 'body' && data.column.index === 6) {
-        const val = data.cell.raw;
-        if (val === 'Pagado') data.cell.styles.textColor = [5, 150, 105];
-        else if (val === 'En Proceso') data.cell.styles.textColor = [29, 78, 216];
-        else data.cell.styles.textColor = [180, 83, 9];
-      }
-    }
-  });
-
-  const totalPages = doc.internal.getNumberOfPages();
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text('LogiPagos — Sistema de Control Logístico y Estatus de Pagos', 14, doc.internal.pageSize.getHeight() - 7);
-    doc.text(`Página ${i} de ${totalPages}`, pageWidth - 14, doc.internal.pageSize.getHeight() - 7, { align: 'right' });
-  }
-
-  const nombreArchivo = `Reporte_Seleccion_LogiPagos_${periodo.slug}.pdf`;
-  doc.save(nombreArchivo);
-  showToast(`Reporte "${nombreArchivo}" exportado (${seleccionados.length} expedientes).`);
-}
-
-// ==================== DASHBOARD Y GRÁFICAS ====================
-function renderDashboard() {
-  const stats = {
-    traslado: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
-    hospedaje: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
-    viaticos: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 },
-    alimentacion: { Pendiente: 0, 'En Proceso': 0, Pagado: 0 }
-  };
-
-  expedientes.forEach(exp => {
-    ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
-      const seg = exp.segmentos[k];
-      if (seg.activo) stats[k][seg.estatus] += seg.costo;
-    });
-  });
-
-  let totPendiente = 0, totProceso = 0, totPagado = 0;
-  Object.values(stats).forEach(s => {
-    totPendiente += s.Pendiente; totProceso += s['En Proceso']; totPagado += s.Pagado;
-  });
-  const granTotal = totPendiente + totProceso + totPagado;
-
-  document.getElementById('kpi-total').textContent = `$${granTotal.toFixed(2)}`;
-  document.getElementById('kpi-count').textContent = `${expedientes.length} expedientes activos`;
-  document.getElementById('kpi-pagado').textContent = `$${totPagado.toFixed(2)}`;
-  document.getElementById('kpi-proceso').textContent = `$${totProceso.toFixed(2)}`;
-  document.getElementById('kpi-pendiente').textContent = `$${totPendiente.toFixed(2)}`;
-
-  const nombres = { traslado: 'Traslado', hospedaje: 'Hospedaje', viaticos: 'Viáticos', alimentacion: 'Alimentación' };
-  const tbody = document.getElementById('dashboard-segment-table');
-  tbody.innerHTML = '';
-  ['traslado', 'hospedaje', 'viaticos', 'alimentacion'].forEach(k => {
-    const s = stats[k];
-    const sum = s.Pendiente + s['En Proceso'] + s.Pagado;
-    tbody.innerHTML += `
-      <tr class="hover:bg-[#172e54]/50">
-        <td class="px-5 py-3 font-semibold text-white">${nombres[k]}</td>
-        <td class="px-5 py-3 text-right text-amber-300">$${s.Pendiente.toFixed(2)}</td>
-        <td class="px-5 py-3 text-right text-sky-300">$${s['En Proceso'].toFixed(2)}</td>
-        <td class="px-5 py-3 text-right text-emerald-300">$${s.Pagado.toFixed(2)}</td>
-        <td class="px-5 py-3 text-right font-bold text-yellow-400">$${sum.toFixed(2)}</td>
-      </tr>
-    `;
-  });
-
-  const ctx1 = document.getElementById('chartSegmentos').getContext('2d');
-  if (chartSegmentosInstance) chartSegmentosInstance.destroy();
-  chartSegmentosInstance = new Chart(ctx1, {
-    type: 'bar',
-    data: {
-      labels: ['Traslado', 'Hospedaje', 'Viáticos', 'Alimentación'],
-      datasets: [
-        { label: 'Pagado', data: [stats.traslado.Pagado, stats.hospedaje.Pagado, stats.viaticos.Pagado, stats.alimentacion.Pagado], backgroundColor: '#10b981', borderRadius: 4 },
-        { label: 'En Proceso', data: [stats.traslado['En Proceso'], stats.hospedaje['En Proceso'], stats.viaticos['En Proceso'], stats.alimentacion['En Proceso']], backgroundColor: '#3b82f6', borderRadius: 4 },
-        { label: 'Pendiente', data: [stats.traslado.Pendiente, stats.hospedaje.Pendiente, stats.viaticos.Pendiente, stats.alimentacion.Pendiente], backgroundColor: '#f59e0b', borderRadius: 4 }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { labels: { color: '#ffffff' } }
-      },
-      scales: {
-        x: { stacked: true, grid: { display: false }, ticks: { color: '#ffffff' } },
-        y: { stacked: true, beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.12)' }, ticks: { color: '#ffffff' } }
-      }
-    }
-  });
-
-  const ctx2 = document.getElementById('chartProporcion').getContext('2d');
-  if (chartProporcionInstance) chartProporcionInstance.destroy();
-  chartProporcionInstance = new Chart(ctx2, {
-    type: 'doughnut',
-    data: {
-      labels: ['Traslado', 'Hospedaje', 'Viáticos', 'Alimentación'],
-      datasets: [{
-        data: [
-          stats.traslado.Pendiente + stats.traslado['En Proceso'] + stats.traslado.Pagado,
-          stats.hospedaje.Pendiente + stats.hospedaje['En Proceso'] + stats.hospedaje.Pagado,
-          stats.viaticos.Pendiente + stats.viaticos['En Proceso'] + stats.viaticos.Pagado,
-          stats.alimentacion.Pendiente + stats.alimentacion['En Proceso'] + stats.alimentacion.Pagado
-        ],
-        backgroundColor: ['#0284c7', '#4f46e5', '#0d9488', '#f59e0b'],
-        borderWidth: 2,
-        borderColor: '#112240'
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '65%',
-      plugins: { legend: { position: 'bottom', labels: { color: '#ffffff' } } }
-    }
-  });
-}
-
-// ==================== MOVIMIENTOS ====================
-async function borrarMovimiento(id) {
-  if (!esUsuarioAdmin()) {
-    showToast('Solo el administrador puede borrar registros de movimientos.', 'error');
-    return;
-  }
-
-  if (!id) {
-    showToast('Recargue la página para sincronizar el ID de este movimiento antes de borrarlo.', 'error');
-    return;
-  }
-
-  if (!confirm('¿Seguro que desea eliminar este registro de la bitácora de movimientos?')) {
-    return;
-  }
-
-  try {
-    const res = await fetch(`${API_ENDPOINTS.expedientes}?tipo=movimiento&id=${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    });
-
-    if (manejarRespuestaSeguridad(res)) return;
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'No se pudo eliminar el movimiento.');
-    }
-
-    movimientos = movimientos.filter(m => m.id !== id);
-    renderMovimientos();
-    showToast('Movimiento eliminado correctamente.');
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-}
-
-function seleccionarUsuarioMovimientos(usuario) {
-  const sel = document.getElementById('filtro-mov-usuario');
-  if (!sel) return;
-  sel.value = (sel.value === usuario) ? 'TODOS' : usuario;
-  renderMovimientos();
-}
-
-function renderMovimientos() {
-  const admin = esUsuarioAdmin();
-  const thAcciones = document.getElementById('th-mov-acciones');
-  if (thAcciones) {
-    thAcciones.classList.toggle('hidden', !admin);
-  }
-
-  // Agrupar actividad por usuario responsable
-  const mapaUsuarios = new Map();
-  movimientos.forEach(m => {
-    const usr = (m.usuario || 'Sistema').trim() || 'Sistema';
-    if (!mapaUsuarios.has(usr)) {
-      mapaUsuarios.set(usr, {
-        usuario: usr,
-        total: 0,
-        ultimaFecha: m.fecha || '-',
-        ultimaAccion: m.accion || ''
-      });
-    }
-    mapaUsuarios.get(usr).total += 1;
-  });
-
-  const listaUsuarios = Array.from(mapaUsuarios.values()).sort((a, b) => b.total - a.total);
-
-  // Sincronizar selector de filtro por usuario
-  const selUsr = document.getElementById('filtro-mov-usuario');
-  const filtroActual = selUsr ? selUsr.value : 'TODOS';
-  if (selUsr) {
-    selUsr.innerHTML = '<option value="TODOS">Todos los usuarios</option>' +
-      listaUsuarios.map(u => `<option value="${escaparHtmlAttr(u.usuario)}">${u.usuario} (${u.total})</option>`).join('');
-    if (filtroActual !== 'TODOS' && mapaUsuarios.has(filtroActual)) {
-      selUsr.value = filtroActual;
-    } else {
-      selUsr.value = 'TODOS';
-    }
-  }
-
-  const usuarioFiltrado = selUsr ? selUsr.value : 'TODOS';
-
-  // Renderizar apartado de responsables
-  const badgeContUsr = document.getElementById('contador-mov-usuarios');
-  if (badgeContUsr) {
-    badgeContUsr.textContent = `${listaUsuarios.length} ${listaUsuarios.length === 1 ? 'usuario registrado' : 'usuarios registrados'}`;
-  }
-
-  const panelResp = document.getElementById('panel-responsables-movimientos');
-  if (panelResp) {
-    if (listaUsuarios.length === 0) {
-      panelResp.innerHTML = `
-        <div class="col-span-full text-center py-4 text-xs text-blue-200 bg-[#0b172a]/70 rounded-lg border border-[#1e3a6e]">
-          Aún no hay actividad registrada por usuarios.
-        </div>
-      `;
-    } else {
-      panelResp.innerHTML = listaUsuarios.map(u => {
-        const activo = usuarioFiltrado === u.usuario;
-        return `
-          <button type="button" onclick="seleccionarUsuarioMovimientos('${escaparHtmlAttr(u.usuario)}')" class="text-left p-3.5 rounded-xl border transition ${activo ? 'bg-yellow-400/15 border-yellow-400 ring-1 ring-yellow-400/60' : 'bg-[#0b172a] border-[#1e3a6e] hover:border-yellow-400/50'}">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-yellow-300 truncate">@${u.usuario}</span>
-              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-200 whitespace-nowrap">${u.total} mov.</span>
-            </div>
-            <p class="text-[11px] text-white mt-2 line-clamp-1" title="${escaparHtmlAttr(u.ultimaAccion)}">${u.ultimaAccion}</p>
-            <p class="text-[10px] text-blue-200 mt-1">Último: ${u.ultimaFecha}</p>
-          </button>
-        `;
-      }).join('');
-    }
-  }
-
-  const movsVisibles = usuarioFiltrado === 'TODOS'
-    ? movimientos
-    : movimientos.filter(m => ((m.usuario || 'Sistema').trim() || 'Sistema') === usuarioFiltrado);
-
-  const contTotal = document.getElementById('contador-mov-total');
-  if (contTotal) {
-    contTotal.textContent = `${movsVisibles.length} ${movsVisibles.length === 1 ? 'registro' : 'registros'}`;
-  }
-
-  const tbody = document.getElementById('tabla-movimientos');
-  if (movsVisibles.length === 0) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="${admin ? 8 : 7}" class="px-5 py-8 text-center text-xs text-blue-200">
-          No hay movimientos registrados para este criterio.
-        </td>
-      </tr>
-    `;
-    return;
-  }
-
-  tbody.innerHTML = movsVisibles.map(m => `
-    <tr class="hover:bg-[#172e54]/50">
-      <td class="px-5 py-3 text-xs text-blue-200 whitespace-nowrap">${m.fecha}</td>
-      <td class="px-5 py-3 whitespace-nowrap">
-        <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-yellow-400/15 text-yellow-300 border border-yellow-400/40">
-          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-          ${m.usuario || 'Sistema'}
-        </span>
-      </td>
-      <td class="px-5 py-3 font-medium text-white">${m.facilitador}</td>
-      <td class="px-5 py-3 text-blue-100 text-xs">${m.cliente}</td>
-      <td class="px-5 py-3"><span class="text-xs font-semibold px-2 py-0.5 rounded bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">${m.segmento}</span></td>
-      <td class="px-5 py-3 text-white">${m.accion}</td>
-      <td class="px-5 py-3 text-right font-bold text-yellow-400 whitespace-nowrap">$${Number(m.monto || 0).toFixed(2)}</td>
-      ${admin ? `
-        <td class="px-5 py-3 text-right whitespace-nowrap">
-          <button type="button" onclick="borrarMovimiento(${m.id || 'null'})" class="text-[11px] font-bold px-2.5 py-1 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 transition" title="Solo administrador">
-            Borrar
-          </button>
-        </td>
-      ` : ''}
-    </tr>
-  `).join('');
-}
+  const fCli = document.getElementById('filtro-cliente').valu
