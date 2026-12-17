@@ -41,6 +41,10 @@
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
           Control por Facilitador
         </button>
+        <button onclick="switchTab('creditos')" id="nav-creditos" class="tab-inactive px-3 py-2 rounded-lg text-sm border transition flex items-center gap-1.5 whitespace-nowrap">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+          Crédito
+        </button>
         <button onclick="switchTab('catalogos')" id="nav-catalogos" class="tab-inactive px-3 py-2 rounded-lg text-sm border transition flex items-center gap-1.5 whitespace-nowrap">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
           Catálogos
@@ -435,6 +439,61 @@
       <div id="contenedor-expedientes" class="space-y-5"></div>
     </section>
 
+    <!-- ==================== 3.5. CRÉDITO (CUENTAS Y ABONOS) ==================== -->
+    <section id="view-creditos" class="hidden space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-white">Cuentas por Pagar — Crédito</h2>
+          <p class="text-sm text-blue-200">Acumulado de servicios a crédito por proveedor. Registre pagos únicos o abonos con descuento automático en sus apartados logísticos.</p>
+        </div>
+        <button type="button" onclick="cargarYRenderizarCreditos(true)" class="bg-[#0d1d36] hover:bg-[#172e54] text-yellow-300 border border-yellow-400/40 text-xs font-bold px-3.5 py-2 rounded-lg transition self-start sm:self-auto">
+          Actualizar Cuentas
+        </button>
+      </div>
+
+      <!-- KPIs Globales de Crédito -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="card p-4 border-l-4 border-l-yellow-400">
+          <p class="text-xs font-semibold text-yellow-300 uppercase tracking-wider">Deuda Total Acumulada</p>
+          <p id="cred-kpi-total" class="text-2xl font-bold text-white mt-1.5">$0.00</p>
+          <p class="text-[11px] text-blue-200 mt-0.5">Histórico cargado a crédito</p>
+        </div>
+        <div class="card p-4 border-l-4 border-l-emerald-400">
+          <p class="text-xs font-semibold text-emerald-300 uppercase tracking-wider">Total Abonado / Pagado</p>
+          <p id="cred-kpi-abonado" class="text-2xl font-bold text-white mt-1.5">$0.00</p>
+          <p class="text-[11px] text-blue-200 mt-0.5">Descontado en apartados</p>
+        </div>
+        <div class="card p-4 border-l-4 border-l-amber-400">
+          <p class="text-xs font-semibold text-amber-300 uppercase tracking-wider">Saldo Pendiente Total</p>
+          <p id="cred-kpi-pendiente" class="text-2xl font-bold text-white mt-1.5">$0.00</p>
+          <p class="text-[11px] text-blue-200 mt-0.5">Por cancelar a proveedores</p>
+        </div>
+        <div class="card p-4 border-l-4 border-l-sky-400">
+          <p class="text-xs font-semibold text-sky-300 uppercase tracking-wider">Proveedores con Saldo</p>
+          <p id="cred-kpi-proveedores" class="text-2xl font-bold text-white mt-1.5">0</p>
+          <p class="text-[11px] text-blue-200 mt-0.5">Cuentas activas por pagar</p>
+        </div>
+      </div>
+
+      <!-- Filtros de Cuentas de Crédito -->
+      <div class="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t-2 border-t-emerald-400">
+        <div class="relative flex-1 max-w-md">
+          <input type="text" id="filtro-cred-busqueda" oninput="renderCreditos()" placeholder="Buscar proveedor, rubro, expediente o facilitador..." class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+          <svg class="w-4 h-4 text-emerald-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
+        </div>
+        <div class="flex items-center gap-2">
+          <label for="filtro-cred-estado" class="text-xs font-semibold text-blue-200 whitespace-nowrap">Mostrar:</label>
+          <select id="filtro-cred-estado" onchange="renderCreditos()" class="rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-400">
+            <option value="CON_DEUDA">Con saldo pendiente</option>
+            <option value="TODOS">Todos los proveedores</option>
+            <option value="SALDADOS">Solo saldados</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="contenedor-cuentas-credito" class="space-y-5"></div>
+    </section>
+
     <!-- ==================== 4. CATÁLOGOS ==================== -->
     <section id="view-catalogos" class="hidden space-y-6">
       <div>
@@ -644,6 +703,78 @@
           Cancelar
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Flotante: Registrar Pago Único o Abono a Crédito -->
+  <div id="modal-abono-credito" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg p-6 border-t-4 border-t-yellow-400 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-white">Registrar Pago / Abono de Crédito</h3>
+          <p id="modal-abono-subtitulo" class="text-xs text-blue-200 mt-0.5">El monto se descontará automáticamente de los apartados más antiguos.</p>
+        </div>
+        <button type="button" onclick="cerrarModalAbonoCredito()" class="text-blue-200 hover:text-yellow-400 text-lg font-bold leading-none px-1.5">✕</button>
+      </div>
+
+      <form id="form-abono-credito" onsubmit="guardarAbonoCredito(event)" class="space-y-4">
+        <input type="hidden" id="abono-proveedor-id" />
+
+        <div class="bg-[#0b172a] border border-[#234580] rounded-lg p-3.5 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-[11px] text-blue-200 uppercase">Proveedor</p>
+            <p id="abono-proveedor-nombre" class="text-sm font-bold text-white">—</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[11px] text-blue-200 uppercase">Saldo Pendiente</p>
+            <p id="abono-saldo-pendiente" class="text-lg font-bold text-amber-300">$0.00</p>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <span class="block text-xs font-semibold text-yellow-300">Modalidad de Pago *</span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-xs text-white">
+              <input type="radio" name="abono-tipo-pago" value="pago_unico" checked onchange="actualizarModoPagoCredito()" class="accent-yellow-400" />
+              <span>Pago Único (Saldar todo)</span>
+            </label>
+            <label class="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#234580] bg-[#0b172a] cursor-pointer text-xs text-white">
+              <input type="radio" name="abono-tipo-pago" value="abono" onchange="actualizarModoPagoCredito()" class="accent-yellow-400" />
+              <span>Abono Parcial</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1">Monto a Aplicar ($) *</label>
+            <input type="number" step="0.01" min="0.01" id="abono-monto" required readonly class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-yellow-300 font-bold px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1">Fecha de Pago *</label>
+            <input type="date" id="abono-fecha" required class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-white mb-1">Observación / Referencia (Opcional)</label>
+          <input type="text" id="abono-observacion" placeholder="Ej. Transferencia Banesco Ref. 482910" class="w-full rounded-lg border border-[#234580] bg-[#0b172a] text-white placeholder-blue-300/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-yellow-300 mb-1">Comprobante de Pago (Opcional — PDF / Imagen)</label>
+          <input type="file" id="abono-comprobante-file" accept=".pdf,.png,.jpg,.jpeg" class="block w-full text-xs text-blue-200 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-yellow-400 file:text-slate-950 hover:file:bg-yellow-300 cursor-pointer" />
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#1e3a6e]">
+          <button type="button" onclick="cerrarModalAbonoCredito()" class="px-4 py-2 rounded-lg text-xs font-bold border border-[#234580] text-blue-100 hover:bg-[#172e54] transition">
+            Cancelar
+          </button>
+          <button type="submit" id="btn-guardar-abono" class="px-5 py-2 rounded-lg text-xs font-bold bg-yellow-400 hover:bg-yellow-300 text-slate-950 transition shadow">
+            Aplicar Pago y Descontar
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 
